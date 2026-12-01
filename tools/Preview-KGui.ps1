@@ -3,7 +3,7 @@
 #  (diagnósticos só de leitura). Útil pra revisar o visual sem abrir a janela.
 #    powershell -STA -ExecutionPolicy Bypass -File .\tools\Preview-KGui.ps1 -Saida C:\temp\kbench
 # ============================================================
-param([string]$Saida = (Join-Path $env:TEMP 'kbench-preview'), [switch]$SemDados, [switch]$DriversOnline)
+param([string]$Saida = (Join-Path $env:TEMP 'kbench-preview'), [switch]$SemDados, [switch]$DriversOnline, [ValidateSet('Claro', 'Escuro')][string]$Tema = 'Escuro')
 
 $raiz = Split-Path $PSScriptRoot
 foreach ($a in Get-ChildItem (Join-Path $raiz 'src') -Recurse -Filter *.ps1 | Sort-Object FullName) { . $a.FullName }
@@ -35,6 +35,7 @@ $janela = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader
 $script:KUi = @{ Janela = $janela }
 foreach ($n in $xml.SelectNodes('//*[@Name]')) { $script:KUi[$n.GetAttribute('Name')] = $janela.FindName($n.GetAttribute('Name')) }
 $ui = $script:KUi
+Set-KTema $janela $Tema
 $win = Get-KWindows
 $ui.TxtMaquina.Text = "$env:COMPUTERNAME`n$($win.Nome) $($win.Versao)"
 $ui.TxtVersao.Text = "K-Bench $($KB.Versao)"
@@ -42,7 +43,7 @@ $ui.TxtVersao.Text = "K-Bench $($KB.Versao)"
 $p = $true
 foreach ($e in Get-KEtapasManutencao) { $l = New-KLinhaInterruptor $e.Nome $e.Descricao $e $e.Rapida -Primeira $p; $p = $false; [void]$ui.PnlEtapas.Children.Add($l.Linha) }
 $p = $true
-foreach ($r in Get-KReparos) { $l = New-KLinhaInterruptor $r.Nome $r.Descricao $r.Id $false $(if ($r.Reinicio) { 'Reinício' }) '#FF9F0A' $p; $p = $false; [void]$ui.PnlReparos.Children.Add($l.Linha) }
+foreach ($r in Get-KReparos) { $l = New-KLinhaInterruptor $r.Nome $r.Descricao $r.Id $false $(if ($r.Reinicio) { 'Reinício' }) 'Atencao' $p; $p = $false; [void]$ui.PnlReparos.Children.Add($l.Linha) }
 $ordem = @{ Critico = 0; Atencao = 1; Info = 2; OK = 3 }
 if ($diag) { $ui.DgAchados.ItemsSource = @($diag | Sort-Object { $ordem[$_.Status] }); Set-KContagem $diag }
 if ($bat)  { $ui.DgBateria.ItemsSource = @($bat | Sort-Object { $ordem[$_.Status] }) }
@@ -56,12 +57,14 @@ $ui.TxtLog.Text = "  K-Bench $($KB.Versao) | prévia`r`n`r`n===[ Diagnóstico ]=
 $janela.WindowStartupLocation = 'Manual'; $janela.Left = -5000; $janela.Top = 0
 $janela.ShowInTaskbar = $false; $janela.ShowActivated = $false
 $janela.Show()
+# o fundo entra antes do primeiro quadro: sem isso a luz de fundo e o texto saem errados no PNG
+$janela.Content.Background = $janela.FindResource('Fundo'); $janela.UpdateLayout(); Invoke-KPump
 foreach ($pg in 'Diagnostico', 'Manutencao', 'Reparos', 'Tweaks', 'Programas', 'Desinstalar', 'Drivers', 'Impressoras', 'Perfis', 'Bateria') {
     $ui["Nav$pg"].IsChecked = $true
     foreach ($q in 'PgDiagnostico', 'PgManutencao', 'PgReparos', 'PgTweaks', 'PgProgramas', 'PgDesinstalar', 'PgDrivers', 'PgImpressoras', 'PgPerfis', 'PgBateria') { $ui[$q].Visibility = if ($q -eq "Pg$pg") { 'Visible' } else { 'Collapsed' } }
     $janela.UpdateLayout(); Invoke-KPump; Invoke-KPump
     $c = $janela.Content
-    $c.Background = $janela.Background   # sem isso o texto sobre área transparente sai apagado no PNG
+    $c.Background = $janela.FindResource('Fundo')   # sem isso o texto sobre área transparente sai apagado no PNG
     $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$c.ActualWidth), ([int]$c.ActualHeight), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
     $bmp.Render($c)
     $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder

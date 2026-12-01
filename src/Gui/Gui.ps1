@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  GUI (WPF, tema escuro). O trabalho pesado roda num runspace
+#  GUI (WPF; cores em Tema.ps1). O trabalho pesado roda num runspace
 #  separado pra janela não congelar; o log chega por uma fila.
 # ============================================================
 
@@ -63,8 +63,8 @@ function Update-KGui {
 
 # Linha de lista com interruptor (título + descrição + etiqueta opcional), separada por linha fina
 function New-KLinhaInterruptor {
-    param([string]$Titulo, [string]$Descricao, $Tag, [bool]$Ligado, [string]$Etiqueta, [string]$CorEtiqueta = '#9A9AA0', [bool]$Primeira,
-          [string]$Etiqueta2, [string]$CorEtiqueta2 = '#9A9AA0', [string]$TextoLigar, [string]$TextoDesligar)
+    param([string]$Titulo, [string]$Descricao, $Tag, [bool]$Ligado, [string]$Etiqueta, [string]$CorEtiqueta = 'Neutro', [bool]$Primeira,
+          [string]$Etiqueta2, [string]$CorEtiqueta2 = 'Neutro', [string]$TextoLigar, [string]$TextoDesligar)
     $cb = New-Object Windows.Controls.CheckBox
     $cb.Style = $script:KUi.Janela.FindResource('LinhaLista')
     $cb.Tag = $Tag
@@ -72,14 +72,14 @@ function New-KLinhaInterruptor {
     $sp = New-Object Windows.Controls.StackPanel
     $l1 = New-Object Windows.Controls.WrapPanel   # etiqueta desce pra linha de baixo se não couber
     $t1 = New-Object Windows.Controls.TextBlock
-    $t1.Text = $Titulo; $t1.FontWeight = 'SemiBold'; $t1.Margin = '0,0,8,2'
+    $t1.Text = $Titulo; $t1.FontWeight = 'SemiBold'; $t1.TextWrapping = 'Wrap'; $t1.Margin = '0,0,8,2'
     [void]$l1.Children.Add($t1)
     foreach ($par in @(@($Etiqueta, $CorEtiqueta), @($Etiqueta2, $CorEtiqueta2))) {
         if ($par[0]) { [void]$l1.Children.Add((New-KPilula $par[0] $par[1])) }
     }
     # Pílula "Vai instalar / Vai desfazer" quando o interruptor sai do estado em que estava
     if ($TextoLigar -or $TextoDesligar) {
-        $pend = New-KPilula ' ' '#0A84FF'
+        $pend = New-KPilula ' ' 'Marca'
         $pend.Visibility = 'Collapsed'
         [void]$l1.Children.Add($pend)
         $cb.DataContext = @{ Pilula = $pend; Inicial = $Ligado; Ligar = $TextoLigar; Desligar = $TextoDesligar }
@@ -90,25 +90,24 @@ function New-KLinhaInterruptor {
     if ($Descricao) {
         $t2 = New-Object Windows.Controls.TextBlock
         $t2.Text = $Descricao; $t2.TextWrapping = 'Wrap'; $t2.FontSize = 13; $t2.Margin = '0,3,0,0'
-        $t2.Foreground = $script:KUi.Janela.FindResource('Texto2')
+        Set-KCor $t2 Foreground 'Texto2'
         [void]$sp.Children.Add($t2)
     }
     $cb.Content = $sp
 
     $linha = New-Object Windows.Controls.Border
-    if (-not $Primeira) { $linha.BorderBrush = $script:KUi.Janela.FindResource('Linha'); $linha.BorderThickness = '0,1,0,0' }
+    if (-not $Primeira) { Set-KCor $linha BorderBrush 'Linha'; $linha.BorderThickness = '0,1,0,0' }
     $linha.Child = $cb
     @{ Linha = $linha; Interruptor = $cb }
 }
 
-function New-KPilula([string]$Texto, [string]$Cor = '#9A9AA0') {
+function New-KPilula([string]$Texto, [string]$Cor = 'Neutro') {
     $bd = New-Object Windows.Controls.Border
-    $bd.CornerRadius = 7; $bd.Padding = '7,1'; $bd.Margin = '0,0,6,2'; $bd.VerticalAlignment = 'Center'
-    $c = [Windows.Media.ColorConverter]::ConvertFromString($Cor)
-    $bd.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.Color]::FromArgb(0x38, $c.R, $c.G, $c.B))
+    $bd.CornerRadius = 10; $bd.Padding = '8,1'; $bd.Margin = '0,0,6,2'; $bd.VerticalAlignment = 'Center'
+    Set-KCor $bd Background "Pil$Cor"
     $te = New-Object Windows.Controls.TextBlock
     $te.Text = $Texto; $te.FontSize = 12; $te.FontWeight = 'SemiBold'
-    $te.Foreground = New-Object Windows.Media.SolidColorBrush $c
+    Set-KCor $te Foreground "Pil${Cor}Txt"
     $bd.Child = $te
     $bd
 }
@@ -125,13 +124,13 @@ function Update-KPendente($Cb) {
 # Linha simples (sem interruptor) com destaque no hover
 function New-KLinhaSimples($Conteudo, [bool]$Primeira) {
     $dentro = New-Object Windows.Controls.Border
-    $dentro.CornerRadius = 8; $dentro.Padding = '10,10'; $dentro.Margin = '-10,2'
+    $dentro.CornerRadius = 14; $dentro.Padding = '10,10'; $dentro.Margin = '-10,2'
     $dentro.Background = [Windows.Media.Brushes]::Transparent
     $dentro.Child = $Conteudo
-    $dentro.Add_MouseEnter({ $args[0].Background = $script:KUi.Janela.FindResource('Hover') })
+    $dentro.Add_MouseEnter({ Set-KCor $args[0] Background 'Hover' })
     $dentro.Add_MouseLeave({ $args[0].Background = [Windows.Media.Brushes]::Transparent })
     $linha = New-Object Windows.Controls.Border
-    if (-not $Primeira) { $linha.BorderBrush = $script:KUi.Janela.FindResource('Linha'); $linha.BorderThickness = '0,1,0,0' }
+    if (-not $Primeira) { Set-KCor $linha BorderBrush 'Linha'; $linha.BorderThickness = '0,1,0,0' }
     $linha.Child = $dentro
     $linha
 }
@@ -152,12 +151,12 @@ function Update-KListaEnergia {
     $primeira = $true
     foreach ($s in $Situacoes) {
         $etq, $cor = switch ($s.Situacao) {
-            'Não pegou'             { 'Não pegou: aplique de novo', '#FF9F0A' }
-            'Aplicada pelo K-Bench' { 'Aplicada', '#30D158' }
-            'Recomendada'           { if ($s.Recomendada) { 'Recomendada', '#FF9F0A' } else { 'Opcional', '#9A9AA0' } }
-            'Rode a Análise de 60 s' { 'Rode a Análise de 60 s', '#9A9AA0' }
-            'Ignorada'              { 'Desligada por você', '#9A9AA0' }
-            default                 { 'Já está OK', '#9A9AA0' }
+            'Não pegou'             { 'Não pegou: aplique de novo', 'Atencao' }
+            'Aplicada pelo K-Bench' { 'Aplicada', 'Ok' }
+            'Recomendada'           { if ($s.Recomendada) { 'Recomendada', 'Atencao' } else { 'Opcional', 'Neutro' } }
+            'Rode a Análise de 60 s' { 'Rode a Análise de 60 s', 'Neutro' }
+            'Ignorada'              { 'Desligada por você', 'Neutro' }
+            default                 { 'Já está OK', 'Neutro' }
         }
         $l = New-KLinhaInterruptor $s.Nome $s.Descricao $s ($s.Aplicada -or $s.Recomendada) $etq $cor $primeira -TextoLigar 'Vai aplicar' -TextoDesligar $(if ($s.Aplicada) { 'Vai desfazer' } else { 'Deixar de recomendar' })
         $primeira = $false
@@ -172,7 +171,7 @@ function Update-KListaTweaks {
     $u = $script:KUi
     $u.PnlTweaks.Children.Clear()
     $script:KInterruptoresTweaks = @()
-    $corNivel = @{ 'Seguro' = '#30D158'; 'Recomendado' = '#0A84FF'; 'Agressivo' = '#FF453A'; 'Preferência' = '#BF5AF2' }
+    $corNivel = @{ 'Seguro' = 'Ok'; 'Recomendado' = 'Marca'; 'Agressivo' = 'Erro'; 'Preferência' = 'Roxo' }
     foreach ($g in $Situacoes | Group-Object Categoria) {
         $titulo = New-Object Windows.Controls.TextBlock
         $titulo.Text = $g.Name.ToUpper(); $titulo.Style = $u.Janela.FindResource('Secao')
@@ -183,13 +182,13 @@ function Update-KListaTweaks {
         $primeira = $true
         foreach ($s in $g.Group) {
             $etq, $cor = switch ($s.Situacao) {
-                'Aplicado pelo K-Bench' { 'Aplicado', '#30D158' }
-                'Já está assim'         { 'Já está assim', '#9A9AA0' }
-                'Revertido'             { 'O Windows desfez', '#FF9F0A' }
-                'Parcial'               { 'Parcial', '#FF9F0A' }
-                'Incompleto'            { 'Incompleto: veja o log', '#FF9F0A' }
-                'Nada a fazer'          { 'Nada a fazer', '#9A9AA0' }
-                'Não se aplica'         { 'Não se aplica', '#9A9AA0' }
+                'Aplicado pelo K-Bench' { 'Aplicado', 'Ok' }
+                'Já está assim'         { 'Já está assim', 'Neutro' }
+                'Revertido'             { 'O Windows desfez', 'Atencao' }
+                'Parcial'               { 'Parcial', 'Atencao' }
+                'Incompleto'            { 'Incompleto: veja o log', 'Atencao' }
+                'Nada a fazer'          { 'Nada a fazer', 'Neutro' }
+                'Não se aplica'         { 'Não se aplica', 'Neutro' }
                 default                 { $null, $null }
             }
             $ligado = $s.Situacao -in 'Aplicado pelo K-Bench', 'Já está assim', 'Nada a fazer'
@@ -232,13 +231,13 @@ function Update-KListaProgramas {
         $primeira = $true
         foreach ($s in $g.Group) {
             $etq, $cor = switch ($s.Situacao) {
-                'Instalado'  { 'Instalado', '#30D158' }
-                'Parcial'    { 'Instalado em parte', '#FF9F0A' }
-                'Sem winget' { 'Precisa do winget', '#9A9AA0' }
+                'Instalado'  { 'Instalado', 'Ok' }
+                'Parcial'    { 'Instalado em parte', 'Atencao' }
+                'Sem winget' { 'Precisa do winget', 'Neutro' }
                 default      { $null, $null }
             }
             # Interruptor = "instalar". Tudo começa desligado; o que já está instalado fica travado (remover é na página Desinstalar)
-            $l = New-KLinhaInterruptor $s.Nome $s.Descricao $s $false $etq $cor $primeira $fonte[$s.Fonte] '#9A9AA0' -TextoLigar 'Vai instalar'
+            $l = New-KLinhaInterruptor $s.Nome $s.Descricao $s $false $etq $cor $primeira $fonte[$s.Fonte] 'Neutro' -TextoLigar 'Vai instalar'
             if ($s.Instalado) { $l.Interruptor.IsEnabled = $false }
             $l.Interruptor.Add_Checked({ Update-KBotaoProgramas })
             $l.Interruptor.Add_Unchecked({ Update-KBotaoProgramas })
@@ -325,7 +324,7 @@ function Show-KRastros {
     $primeira = $true
     foreach ($r in $Rastros | Sort-Object Programa, { if ($_.Confianca -eq 'Alta') { 0 } else { 1 } }, Tipo) {
         $desc = (@($(if ($progs.Count -gt 1) { $r.Programa }), $r.Tipo, $r.Tamanho, $r.Obs) | Where-Object { $_ }) -join '  ·  '
-        $etq, $cor = if ($r.Confianca -eq 'Alta') { 'Rastro', '#30D158' } else { 'Revisar', '#FF9F0A' }
+        $etq, $cor = if ($r.Confianca -eq 'Alta') { 'Rastro', 'Ok' } else { 'Revisar', 'Atencao' }
         $l = New-KLinhaInterruptor $r.Caminho $desc $r ($r.Confianca -eq 'Alta') $etq $cor $primeira
         $primeira = $false
         [void]$u.PnlRastros.Children.Add($l.Linha)
@@ -422,7 +421,7 @@ function Update-KListaImpressorasInstaladas {
     $lista = @(Get-KImpressorasInstaladas | Where-Object { -not $_.Virtual })
     if (-not $lista) {
         $t = New-Object Windows.Controls.TextBlock
-        $t.Text = 'Nenhuma impressora configurada neste PC.'; $t.Foreground = $u.Janela.FindResource('Texto2'); $t.Margin = '0,10'
+        $t.Text = 'Nenhuma impressora configurada neste PC.'; Set-KCor $t Foreground 'Texto2'; $t.Margin = '0,10'
         [void]$u.PnlImpInstaladas.Children.Add($t)
         return
     }
@@ -436,9 +435,9 @@ function Update-KListaImpressorasInstaladas {
         $nome = New-Object Windows.Controls.TextBlock; $nome.Text = $i.Nome; $nome.FontWeight = 'SemiBold'; $nome.Margin = '0,0,8,2'
         $caixa = New-Object Windows.Controls.TextBox; $caixa.MinWidth = 260; $caixa.Margin = '0,0,8,2'; $caixa.Visibility = 'Collapsed'
         [void]$l1.Children.Add($nome); [void]$l1.Children.Add($caixa)
-        if ($i.Padrao) { [void]$l1.Children.Add((New-KPilula 'Padrão' '#30D158')) }
-        if ($i.Atualizacao) { [void]$l1.Children.Add((New-KPilula "Driver novo: $($i.VersaoNova)" '#FF9F0A')) }
-        [void]$l1.Children.Add((New-KPilula $i.Tipo '#9A9AA0'))
+        if ($i.Padrao) { [void]$l1.Children.Add((New-KPilula 'Padrão' 'Ok')) }
+        if ($i.Atualizacao) { [void]$l1.Children.Add((New-KPilula "Driver novo: $($i.VersaoNova)" 'Atencao')) }
+        [void]$l1.Children.Add((New-KPilula $i.Tipo 'Neutro'))
         $onde = switch ($i.Tipo) {
             'WSD'      { 'achada pelo Windows (WSD)' }
             'EpsonNet' { "porta EpsonNet → $($i.Host)" }
@@ -448,7 +447,7 @@ function Update-KListaImpressorasInstaladas {
         }
         $t2 = New-Object Windows.Controls.TextBlock
         $t2.Text = "$($i.Driver)$(if ($i.DriverVersao) { " $($i.DriverVersao)" })  ·  $onde$(if ($i.Mac) { "  ·  MAC $($i.Mac)" })"
-        $t2.TextWrapping = 'Wrap'; $t2.FontSize = 13; $t2.Margin = '0,3,0,0'; $t2.Foreground = $u.Janela.FindResource('Texto2')
+        $t2.TextWrapping = 'Wrap'; $t2.FontSize = 13; $t2.Margin = '0,3,0,0'; Set-KCor $t2 Foreground 'Texto2'
         [void]$sp.Children.Add($l1); [void]$sp.Children.Add($t2)
         [void]$g.Children.Add($sp)
 
@@ -535,14 +534,14 @@ function New-KLinhaImpressora($Imp, [bool]$Primeira) {
     $tb.ToolTip = 'Nome que vai aparecer na lista de impressoras'
     [void]$sp.Children.Add($tb)
     $t2 = New-Object Windows.Controls.TextBlock
-    $t2.TextWrapping = 'Wrap'; $t2.FontSize = 13; $t2.Foreground = $script:KUi.Janela.FindResource('Texto2')
+    $t2.TextWrapping = 'Wrap'; $t2.FontSize = 13; Set-KCor $t2 Foreground 'Texto2'
     $t2.Text = "$($Imp.Modelo)  ·  $($Imp.Ip)$(if ($Imp.HostFixo) { "  ·  nome na rede $($Imp.Host)" } else { '  ·  sem nome na rede: vai pelo IP' })  ·  driver: $($Imp.Driver)" +
                $(if ($Imp.NomeWsd -and $Imp.NomeWsd -ne $Imp.Modelo) { "`nNo Windows aparece como: $($Imp.NomeWsd)" } else { '' }) +
                $(if ($Imp.Instalada) { "`nJá configurada: $($Imp.InstaladaComo)" } else { '' })
     [void]$sp.Children.Add($t2)
     $cb.Content = $sp
     $linha = New-Object Windows.Controls.Border
-    if (-not $Primeira) { $linha.BorderBrush = $script:KUi.Janela.FindResource('Linha'); $linha.BorderThickness = '0,1,0,0' }
+    if (-not $Primeira) { Set-KCor $linha BorderBrush 'Linha'; $linha.BorderThickness = '0,1,0,0' }
     $linha.Child = $cb
     @{ Linha = $linha; Interruptor = $cb; Nome = $tb }
 }
@@ -555,7 +554,7 @@ function Show-KImpressorasAchadas($Achadas) {
     if (-not $Achadas) {
         $t = New-Object Windows.Controls.TextBlock
         $t.Text = 'Nenhuma impressora encontrada. Confira se este PC está na mesma rede (Wi-Fi) das impressoras e se elas estão ligadas.'
-        $t.TextWrapping = 'Wrap'; $t.Foreground = $u.Janela.FindResource('Texto2'); $t.Margin = '0,10'
+        $t.TextWrapping = 'Wrap'; Set-KCor $t Foreground 'Texto2'; $t.Margin = '0,10'
         [void]$u.PnlImpAchadas.Children.Add($t)
         return
     }
@@ -594,7 +593,7 @@ function New-KListaSelecao($Painel, $Itens, [string]$Grupo, [scriptblock]$Descri
 function Initialize-KEditorPerfil {
     if ($script:KEditor) { return }
     $u = $script:KUi
-    $corNivel = @{ 'Seguro' = '#30D158'; 'Recomendado' = '#0A84FF'; 'Agressivo' = '#FF453A'; 'Preferência' = '#BF5AF2' }
+    $corNivel = @{ 'Seguro' = 'Ok'; 'Recomendado' = 'Marca'; 'Agressivo' = 'Erro'; 'Preferência' = 'Roxo' }
     $script:KEditor = @{
         Tweaks    = New-KListaSelecao $u.PnlPfAjustes @(Get-KTweaks) 'Categoria' { param($i) @($i.Nivel, $corNivel[$i.Nivel]) }
         Programas = New-KListaSelecao $u.PnlPfProgramas @(Get-KProgramas) 'Categoria' { param($i) @($null, $null) }
@@ -629,7 +628,7 @@ function Update-KEditorImpressoras($Perfil) {
         $p = $false; [void]$sp.Children.Add($l.Linha); $script:KEditorLembradas += $l.Interruptor
     }
     $t = New-Object Windows.Controls.TextBlock
-    $t.TextWrapping = 'Wrap'; $t.FontSize = 13; $t.Foreground = $u.Janela.FindResource('Texto2'); $t.Margin = '0,10'
+    $t.TextWrapping = 'Wrap'; $t.FontSize = 13; Set-KCor $t Foreground 'Texto2'; $t.Margin = '0,10'
     $t.Text = if ($p) { 'Nenhuma ainda. Configure as impressoras na aba Impressoras e clique em "Copiar deste PC" aqui.' }
               else { 'Reconhecidas pelo MAC: mudar de IP não atrapalha. Desligue pra tirar do perfil.' }
     [void]$sp.Children.Add($t)
@@ -682,7 +681,7 @@ function Update-KListaPerfis([string]$Selecionar) {
     $alvo = $null
     foreach ($p in $script:KPerfis) {
         $rb = New-Object Windows.Controls.RadioButton
-        $rb.Style = $u.Janela.FindResource('Nav'); $rb.GroupName = 'ListaPerfis'
+        $rb.Style = $u.Janela.FindResource('NavConteudo'); $rb.GroupName = 'ListaPerfis'
         $rb.Tag = [string][char]0xE77B
         $rb.Content = "$($p.Nome)$(if ($p.Modificado) { ' •' })"
         $rb.ToolTip = if ($p.Modificado) { 'Perfil padrão com alterações suas' } elseif ($p.Padrao) { 'Perfil padrão' } else { 'Criado por você' }
@@ -716,18 +715,6 @@ function Update-KCartaoBateriaAcer {
     }
 }
 
-function Set-KTituloEscuro($Janela) {
-    # Barra de título escura (Windows 10 20H1+/11) e cor da legenda igual ao fundo (Windows 11)
-    try {
-        if (-not ('KBench.Dwm' -as [type])) {
-            Add-Type -Namespace KBench -Name Dwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);'
-        }
-        $h = (New-Object Windows.Interop.WindowInteropHelper $Janela).Handle
-        $v = 1;          [void][KBench.Dwm]::DwmSetWindowAttribute($h, 20, [ref]$v, 4)   # modo escuro
-        $c = 0x0020201E; [void][KBench.Dwm]::DwmSetWindowAttribute($h, 35, [ref]$c, 4)   # legenda #1E2020 (BGR)
-    } catch {}
-}
-
 function Show-KGui {
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
@@ -742,7 +729,18 @@ function Show-KGui {
         $script:KUi[$nome] = $janela.FindName($nome)
     }
     $ui = $script:KUi
-    $janela.Add_SourceInitialized({ Set-KTituloEscuro $script:KUi.Janela })
+    Set-KTema $janela (Get-KTemaEscolhido)
+    $janela.Add_SourceInitialized({ Set-KTema $script:KUi.Janela $script:KTemaAtual.Tema })
+    # Tema "sistema": acompanha se o Windows trocou enquanto a janela estava em segundo plano
+    $janela.Add_Activated({
+        $t = $script:KTemaAtual
+        if ($t.Tema -eq 'Sistema' -and (Test-KTemaClaro 'Sistema') -ne $t.Claro) { Set-KTema $script:KUi.Janela 'Sistema' }
+    })
+    $ui.BtnTema.Add_Click({
+        $prox = @{ Sistema = 'Claro'; Claro = 'Escuro'; Escuro = 'Sistema' }[$script:KTemaAtual.Tema]
+        Save-KTemaEscolhido $prox
+        Set-KTema $script:KUi.Janela $prox
+    })
 
     $win = Get-KWindows
     $ui.TxtMaquina.Text = "$env:COMPUTERNAME`n$($win.Nome) $($win.Versao)"
@@ -801,7 +799,7 @@ function Show-KGui {
     # ── Reparos ──
     $primeira = $true
     foreach ($r in Get-KReparos) {
-        $l = New-KLinhaInterruptor $r.Nome $r.Descricao $r.Id $false $(if ($r.Reinicio) { 'Reinício' }) '#FF9F0A' $primeira
+        $l = New-KLinhaInterruptor $r.Nome $r.Descricao $r.Id $false $(if ($r.Reinicio) { 'Reinício' }) 'Atencao' $primeira
         $primeira = $false
         [void]$ui.PnlReparos.Children.Add($l.Linha)
     }

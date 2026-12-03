@@ -206,8 +206,12 @@ function Invoke-KProgramas {
         $r = Uninstall-KPrograma $id; if ($r -eq 'Erro') { $res.Erro++ } elseif ($r -eq 'OK') { $res.OK++ }
     }
     foreach ($id in $Instalar | Sort-Object { $ordem[$_] }) {
-        Step-KEtapa "Instalando $(($cat | Where-Object Id -eq $id).Nome)"
+        $prog = $cat | Where-Object Id -eq $id
+        Step-KEtapa "Instalando $($prog.Nome)"
+        # Foto antes/depois (tipo Revo Pro): a desinstalação completa sabe tudo que este instalador criou
+        $foto = if ($prog.Fonte -in 'winget', 'choco') { try { Get-KFotoSistema } catch { $null } }
         $r = Install-KPrograma $id
+        if ($foto -and $r -in 'OK', 'Reinicio') { try { Save-KRegistroInstalacao $foto (Get-KFotoSistema) $prog } catch { Write-KLog "Não deu pra anotar a instalação: $($_.Exception.Message)" Detalhe } }
         switch ($r) { 'OK' { $res.OK++ } 'Reinicio' { $res.OK++; $res.Reinicio++ } default { $res.Erro++ } }
     }
     Stop-KEtapas

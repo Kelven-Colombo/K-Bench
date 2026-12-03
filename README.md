@@ -53,7 +53,7 @@ powershell -ExecutionPolicy Bypass -File .\kbench.ps1
 .\kbench.ps1 -RestaurarDrivers E:\Drivers_Acer_Nitro_ANV15-51_20261119
 .\kbench.ps1 -LimparDrivers                      # apaga versões antigas que sobraram no repositório de drivers
 .\kbench.ps1 -ListarInstalados                   # tudo que está instalado (Painel de Controle + Store)
-.\kbench.ps1 -DesinstalarCompleto "Zoom*"        # desinstala e remove rastros de confiança alta (-Forcar: mesmo se o desinstalador falhar)
+.\kbench.ps1 -DesinstalarCompleto "Zoom*"        # desinstala e remove rastros de confiança alta: pastas, registro, tipos de arquivo, menu do botão direito, firewall, PATH (-Forcar: mesmo se o desinstalador falhar)
 ```
 
 Logs e relatórios ficam em `C:\ProgramData\K-Bench\logs`.

@@ -259,12 +259,14 @@ function Get-KRastrosApp {
     $achados = New-Object System.Collections.Generic.List[object]
     $vistos = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $add = {
-        param($Tipo, $Caminho, $Confianca, $Obs = '')
+        param($Tipo, $Caminho, $Confianca, $Obs = '', $Origem)
         if (-not $vistos.Add("$Tipo|$Caminho")) { return }
         # Não mexe em pasta que contém (ou é) a pasta de outro programa ainda instalado
         if ($Tipo -eq 'Pasta' -and @($outras | Where-Object { $_ -eq $Caminho -or (Test-KDentro $_ $Caminho) })) { return }
         $tam = if ($Tipo -eq 'Pasta') { Get-KTamanhoPasta $Caminho } elseif ($Tipo -in 'Arquivo', 'Atalho') { (Get-Item -LiteralPath $Caminho -Force -ErrorAction SilentlyContinue).Length } else { 0 }
-        $achados.Add([pscustomobject]@{ Tipo = $Tipo; Caminho = $Caminho; Confianca = $Confianca; Obs = $Obs; Bytes = [double]$tam; Tamanho = (Format-KTamanho $tam) })
+        $o = [pscustomobject]@{ Tipo = $Tipo; Caminho = $Caminho; Confianca = $Confianca; Obs = $Obs; Bytes = [double]$tam; Tamanho = (Format-KTamanho $tam) }
+        if ($Origem) { foreach ($p in 'Chave', 'Nomes', 'Padrao', 'Lista') { if ($Origem.PSObject.Properties[$p]) { $o | Add-Member $p $Origem.$p } } }
+        $achados.Add($o)
     }
     $casa = { param($n) $pal.Produto -contains (ConvertTo-KChaveNome $n) }
     $dadosUsuario = { param($c) $c -like "$env:APPDATA\*" -or $c -like "$env:LOCALAPPDATA\*" -or $c -like "$env:USERPROFILE\AppData\LocalLow\*" -or $c -like "$env:USERPROFILE\Documents\*" }
@@ -274,11 +276,12 @@ function Get-KRastrosApp {
 
     # Pastas com o nome do programa (direto ou dentro da pasta do fabricante)
     $raizes = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs",
-                "$env:USERPROFILE\AppData\LocalLow", "$env:USERPROFILE\Documents", "$env:ProgramFiles\Common Files", "${env:ProgramFiles(x86)}\Common Files") |
+                "$env:USERPROFILE\AppData\LocalLow", "$env:USERPROFILE\Documents", "$env:ProgramFiles\Common Files", "${env:ProgramFiles(x86)}\Common Files",
+                $env:TEMP, "$env:PUBLIC\Documents") |
               Where-Object { $_ -and (Test-Path $_) } | Sort-Object -Unique
     foreach ($r in $raizes) {
         foreach ($d in Get-ChildItem -LiteralPath $r -Directory -Force -ErrorAction SilentlyContinue) {
-            $user = & $dadosUsuario $d.FullName
+            $user = (& $dadosUsuario $d.FullName) -and -not (Test-KDentro $d.FullName $env:TEMP)   # temporário pode sair sem medo
             if (& $casa $d.Name) {
                 & $add 'Pasta' $d.FullName $(if ($user) { 'Média' } else { 'Alta' }) $(if ($user) { 'dados/configurações do usuário' } else { '' })
             } elseif ($pal.Editor -contains (ConvertTo-KChaveNome $d.Name)) {
@@ -346,9 +349,23 @@ function Get-KRastrosApp {
         }
     }
 
-    # Remove itens que estão dentro de uma pasta já listada (sai junto)
+    # Varredura profunda: tudo que aponta pra pasta do programa (COM, tipos de arquivo, menu do botão
+    # direito, extensões do Explorer, App Paths, drivers, firewall, PATH, histórico do Windows)
+    $pastasAlta = @(@($App.Pasta) + @($achados | Where-Object { $_.Tipo -eq 'Pasta' -and $_.Confianca -eq 'Alta' -and $_.Obs -ne 'pasta no Menu Iniciar' } | ForEach-Object Caminho))
+    $pastasMedia = @($achados | Where-Object { $_.Tipo -eq 'Pasta' -and $_.Confianca -ne 'Alta' } | ForEach-Object Caminho)
+    foreach ($x in Get-KRastrosProfundos -Pastas $pastasAlta -PastasMedia $pastasMedia -Palavras $pal.Produto) { & $add $x.Tipo $x.Caminho $x.Confianca $x.Obs $x }
+    # O que o K-Bench anotou quando instalou este programa pela aba Pacotes
+    foreach ($x in Get-KRastrosInstalacao $App $pal.Produto) { & $add $x.Tipo $x.Caminho $x.Confianca $x.Obs }
+
+    # Remove itens que estão dentro de uma pasta ou chave já listada (saem junto)
     $pastas = @($achados | Where-Object Tipo -eq 'Pasta' | ForEach-Object Caminho)
-    @($achados | Where-Object { $c = $_.Caminho; -not ($_.Tipo -in 'Pasta', 'Arquivo', 'Atalho' -and @($pastas | Where-Object { Test-KDentro $c $_ }).Count) })
+    $chaves = @($achados | Where-Object Tipo -eq 'Chave' | ForEach-Object Caminho)
+    @($achados | Where-Object {
+        $c = $_.Caminho
+        $alvo = if ($_.Tipo -eq 'Valor') { $_.Chave } elseif ($_.Tipo -eq 'Chave') { $c }
+        -not ($_.Tipo -in 'Pasta', 'Arquivo', 'Atalho' -and @($pastas | Where-Object { Test-KDentro $c $_ }).Count) -and
+        -not ($alvo -and @($chaves | Where-Object { Test-KDentro $alvo $_ -or ($_ -eq $alvo -and $c -ne $_) }).Count)
+    })
 }
 
 # ── Remoção com backup ─────────────────────────────────────────
@@ -359,7 +376,7 @@ function Remove-KRastros {
     New-Item -ItemType Directory -Path $bk -Force | Out-Null
     Add-Type -AssemblyName Microsoft.VisualBasic
     $n = 0; $erros = 0; $i = 0
-    $ordem = @{ 'Serviço' = 0; 'Tarefa' = 1; 'Inicialização' = 2; 'Atalho' = 3; 'Arquivo' = 4; 'Pasta' = 5; 'Chave' = 6 }
+    $ordem = @{ 'Serviço' = 0; 'Tarefa' = 1; 'Inicialização' = 2; 'Firewall' = 2; 'Atalho' = 3; 'Arquivo' = 4; 'Pasta' = 5; 'Valor' = 6; 'PATH' = 6; 'Chave' = 7 }
 
     # Processos rodando de dentro das pastas que vão sair
     $pastas = @($Itens | Where-Object Tipo -eq 'Pasta' | ForEach-Object Caminho)
@@ -389,10 +406,57 @@ function Remove-KRastros {
                     & reg.exe export $k (Join-Path $bk "inicializacao_$i.reg") /y 2>&1 | Out-Null
                     Remove-ItemProperty -Path "Registry::$k" -Name $v -ErrorAction Stop
                 }
+                'Valor' {
+                    # Um valor, ou uma lista deles (associações de várias extensões)
+                    $j = 0
+                    foreach ($v in $(if ($it.PSObject.Properties['Lista'] -and $it.Lista) { @($it.Lista) } else { @($it) })) {
+                        $j++
+                        & reg.exe export $v.Chave (Join-Path $bk "valor_${i}_$j.reg") /y 2>&1 | Out-Null
+                        if ($LASTEXITCODE -ne 0) { throw "backup de $($v.Chave) falhou; não removido" }
+                        $k = Open-KReg $v.Chave -Escrita
+                        if (-not $k) { throw "$($v.Chave) não abriu pra escrita" }
+                        if ($v.Padrao) { $k.SetValue('', [string]$v.Padrao) }
+                        else { foreach ($nv in @($v.Nomes)) { $k.DeleteValue("$nv", $false) } }
+                        $k.Close()
+                    }
+                }
+                'Firewall' {
+                    $nm, $ap = $it.Caminho -split '\|', 2
+                    $fw = New-Object -ComObject HNetCfg.FwPolicy2
+                    $regras = @($fw.Rules | Where-Object { $_.Name -eq $nm -and $_.ApplicationName -eq $ap })
+                    $regras | Select-Object Name, Description, ApplicationName, ServiceName, Protocol, LocalPorts, RemotePorts, LocalAddresses, RemoteAddresses,
+                        Direction, Action, Enabled, Profiles, Grouping, InterfaceTypes, EdgeTraversal |
+                        ConvertTo-Json -Depth 2 | Set-Content (Join-Path $bk "firewall_$i.json") -Encoding UTF8
+                    # Remove pelo nome só enquanto a próxima regra com esse nome for deste programa
+                    foreach ($x in $regras) {
+                        $prox = @($fw.Rules | Where-Object { $_.Name -eq $nm }) | Select-Object -First 1
+                        if (-not $prox -or $prox.ApplicationName -ne $ap) { break }
+                        $fw.Rules.Remove($nm)
+                    }
+                    if (@($fw.Rules | Where-Object { $_.Name -eq $nm -and $_.ApplicationName -eq $ap }).Count) { throw 'outra regra com o mesmo nome na frente: remova pelo Firewall do Windows' }
+                }
+                'PATH' {
+                    $esc, $ent = $it.Caminho -split '\|', 2
+                    $kn = if ($esc -eq 'Máquina') { 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'HKEY_CURRENT_USER\Environment' }
+                    $k = Open-KReg $kn -Escrita
+                    $atual = "$($k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
+                    Add-Content (Join-Path $bk 'path.txt') "$esc|$ent" -Encoding UTF8
+                    $novo = @($atual -split ';' | Where-Object { $_ -and $_.Trim().TrimEnd('\') -ne $ent.TrimEnd('\') }) -join ';'
+                    $k.SetValue('Path', $novo, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                    $k.Close()
+                }
                 'Chave' {
-                    & reg.exe export $it.Caminho (Join-Path $bk "chave_$i.reg") /y 2>&1 | Out-Null
-                    if ($LASTEXITCODE -ne 0) { throw 'backup da chave falhou; não removida' }
-                    Remove-Item -LiteralPath "Registry::$($it.Caminho)" -Recurse -Force -ErrorAction Stop
+                    # Uma chave, ou uma lista delas (os tipos de arquivo do programa)
+                    $j = 0
+                    foreach ($ch in $(if ($it.PSObject.Properties['Lista'] -and $it.Lista) { @($it.Lista) } else { @($it.Caminho) })) {
+                        $j++
+                        $tk = Open-KReg $ch
+                        if (-not $tk) { continue }   # já saiu (o desinstalador do programa levou)
+                        $tk.Close()
+                        & reg.exe export $ch (Join-Path $bk "chave_${i}_$j.reg") /y 2>&1 | Out-Null
+                        if ($LASTEXITCODE -ne 0) { throw "backup de $ch falhou; não removida" }
+                        Remove-Item -LiteralPath "Registry::$ch" -Recurse -Force -ErrorAction Stop
+                    }
                 }
                 'Pasta' {
                     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($it.Caminho, 'OnlyErrorDialogs', 'SendToRecycleBin')
@@ -408,7 +472,7 @@ function Remove-KRastros {
             Write-KLog "$($it.Tipo) $($it.Caminho): $($_.Exception.Message.Trim())" Aviso
         }
     }
-    $Itens | ConvertTo-Json -Depth 3 | Set-Content (Join-Path $bk 'itens.json') -Encoding UTF8
+    $Itens | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $bk 'itens.json') -Encoding UTF8
     Write-KLog "$n rastro(s) removido(s)$(if ($erros) { ", $erros não (em uso ou protegido)" }). Arquivos na Lixeira; registro e tarefas em $bk" $(if ($erros) { 'Aviso' } else { 'OK' })
     $bk
 }
@@ -423,7 +487,31 @@ function Restore-KRastros([Parameter(Mandatory)][string]$Pasta) {
             try { Register-ScheduledTask -Xml (Get-Content (Join-Path $Pasta $arq) -Raw) -TaskName $cam -Force | Out-Null; Write-KLog "Tarefa restaurada: $cam" Detalhe } catch { Write-KLog "Tarefa $cam`: $($_.Exception.Message)" Aviso }
         }
     }
-    Write-KLog 'Registro e tarefas restaurados. Pastas e atalhos: restaure pela Lixeira. Serviços voltam após reiniciar.' OK
+    foreach ($j in Get-ChildItem $Pasta -Filter 'firewall_*.json') {
+        try {
+            $fw = New-Object -ComObject HNetCfg.FwPolicy2
+            foreach ($d in @(Get-Content $j.FullName -Raw -Encoding UTF8 | ConvertFrom-Json)) {
+                $nr = New-Object -ComObject HNetCfg.FWRule
+                foreach ($p in 'Name', 'Description', 'ApplicationName', 'ServiceName', 'Protocol', 'LocalPorts', 'RemotePorts', 'LocalAddresses', 'RemoteAddresses', 'Direction', 'Action', 'Enabled', 'Profiles', 'Grouping', 'InterfaceTypes', 'EdgeTraversal') {
+                    if ($null -ne $d.$p -and "$($d.$p)" -ne '') { try { $nr.$p = $d.$p } catch {} }
+                }
+                $fw.Rules.Add($nr)
+                Write-KLog "Regra do firewall restaurada: $($d.Name)" Detalhe
+            }
+        } catch { Write-KLog "Firewall ($($j.Name)): $($_.Exception.Message)" Aviso }
+    }
+    $lp = Join-Path $Pasta 'path.txt'
+    if (Test-Path $lp) {
+        foreach ($l in Get-Content $lp -Encoding UTF8) {
+            $esc, $ent = $l -split '\|', 2
+            $kn = if ($esc -eq 'Máquina') { 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' } else { 'HKEY_CURRENT_USER\Environment' }
+            $k = Open-KReg $kn -Escrita
+            $atual = "$($k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
+            if (@($atual -split ';') -notcontains $ent) { $k.SetValue('Path', ($atual.TrimEnd(';') + ";$ent"), [Microsoft.Win32.RegistryValueKind]::ExpandString); Write-KLog "PATH restaurado: $ent" Detalhe }
+            $k.Close()
+        }
+    }
+    Write-KLog 'Registro, tarefas, firewall e PATH restaurados. Pastas e atalhos: restaure pela Lixeira. Serviços voltam após reiniciar.' OK
 }
 
 # Fluxo completo pra linha de comando: desinstala, caça rastros e remove os de confiança alta

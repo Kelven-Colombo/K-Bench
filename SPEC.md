@@ -114,6 +114,22 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
   nem pasta que contém outro programa instalado. Apps do Chrome não confundem a pasta do Chrome.
 - Backup: arquivos na Lixeira; registro (.reg), tarefas (.xml) e serviços em `estado\desinstalados\<data>_<programa>`.
 
+#### 2.4.1.1 Varredura profunda e registro da instalação (v1.2.1, 03/12/2026) — `src\Programas\Rastros.ps1`
+- **Por caminho** (pega o que não tem o nome do programa): tudo que aponta pra pasta dele em componentes COM
+  (CLSID/TypeLib, 64 e 32 bits, máquina e usuário), tipos de arquivo e protocolos, associações de extensão e
+  "Abrir com", itens do menu do botão direito (arquivos, pastas, fundo da pasta, por tipo), extensões do Explorer
+  (menu, propriedades, arrastar, ícones sobrepostos, aprovadas), App Paths, Clients, entradas órfãs em Programas
+  instalados, serviços e drivers, regras do firewall, PATH (máquina e usuário), MuiCache e histórico de compatibilidade.
+- Tipo do Windows (txtfile, DVD, AudioCD) não sai inteiro: só o verbo que aponta pro programa. Tipo sai inteiro
+  quando usa componente do programa ou tem o nome dele (inclui nome da pasta e dos .exe: "VLC.mp3.Document").
+- Associação de .zip/.cab/.txt etc. volta pro padrão do Windows em vez de ficar vazia.
+- Dezenas de tipos/associações viram uma linha só na lista (VLC: de 200+ linhas pra 19).
+- **Registro da instalação** (tipo Revo Pro): o que a aba Pacotes instala por winget/choco é fotografado antes e
+  depois (~0,2 s; pastas, chaves, tipos, CLSID, serviços, tarefas, atalhos, firewall, inicialização) em
+  `estado\instalacoes\<Id>.json`. Na desinstalação, o que foi criado entra na lista; sem o nome do programa
+  fica como Média (pode ter sido outro programa no mesmo minuto).
+- Backup e restauração também pros valores (.reg da chave), regras do firewall (JSON) e PATH (`path.txt`).
+
 ### 2.5 Runtimes (presente em quase todos os perfis) — **entregue junto com a 2.4**
 Equivalente aos "All-in-One", mas com pacotes **oficiais** via winget:
 - Visual C++ 2005–2022 (x86 + x64).

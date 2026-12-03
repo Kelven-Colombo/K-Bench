@@ -78,6 +78,17 @@ Test-Passo 'Linha do winget/choco e tabela do winget' {
     if ($r.Count -ne 2 -or $r[1].Id -ne 'Fab.Outro' -or $r[1].Disponivel -ne '2.4') { throw "tabela: $($r | ConvertTo-Json -Compress)" }
     'ok'
 }
+Test-Passo 'Rastros profundos: referência a pasta e foto do sistema' {
+    $p = @('c:\program files\app')
+    $casos = @{ '"C:\Program Files\App\app.exe" "%1"' = $true; 'C:\Program Files\App' = $true; 'C:\PROGRAM FILES\APP\x.dll,0' = $true
+                '"C:\Program Files\Apple\a.exe"' = $false; 'C:\Program Files\App2\a.exe' = $false; '' = $false; '%ProgramFiles%\App\a.exe' = ($env:ProgramFiles -eq 'C:\Program Files') }
+    foreach ($c in $casos.Keys) { if ((Test-KRefPastas $c $p) -ne $casos[$c]) { throw "Test-KRefPastas '$c' deveria ser $($casos[$c])" } }
+    if ((Read-KValorReg (Open-KReg 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion') '' 'SystemRoot') -notmatch '\\Windows$') { throw 'leitura do registro' }
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    $f = Get-KFotoSistema
+    if ($f.Count -lt 100 -or -not $f.Contains('Serviço|EventLog')) { throw "foto com $($f.Count) itens" }
+    "$($f.Count) itens na foto em $($t.ElapsedMilliseconds) ms"
+}
 Test-Passo 'Download com progresso' {
     $d = Get-KDownload 'https://www.google.com/s2/favicons?domain=videolan.org&sz=64' (Join-Path $Saida 'teste-download.png')
     if ((Get-Item $d).Length -lt 100) { throw 'arquivo vazio' }

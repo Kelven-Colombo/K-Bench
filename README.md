@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File .\kbench.ps1
 .\kbench.ps1 -ListarProgramas                    # programas e runtimes do catálogo e se já estão instalados
 .\kbench.ps1 -Preset MC                          # instala o que falta do preset (Basico/MC/Tecnico/Runtimes)
 .\kbench.ps1 -Instalar Chrome,VLC,M365Pessoal  /  -Desinstalar Zoom
-.\kbench.ps1 -AtualizarProgramas                 # winget upgrade --all
+.\kbench.ps1 -AtualizarProgramas                 # atualiza pelo winget, um por um, com progresso
 .\kbench.ps1 -ListarPerfis                       # Meu / MC Serviços / Clientes + os seus
 .\kbench.ps1 -Perfil mc                          # aplica o perfil (pula o que já estiver feito)
 .\kbench.ps1 -Perfil D:\perfil.json -Modulos Tweaks,Programas   # perfil exportado, só parte dele
@@ -68,7 +68,7 @@ Logs e relatórios ficam em `C:\ProgramData\K-Bench\logs`.
 | `src\Diagnostico` | Verificações de lentidão/saúde e relatório HTML |
 | `src\Tweaks` | Debloat e otimizações: motor (registro, serviço, tarefa, appx, script) com desfazer + catálogo por nível |
 | `src\Bateria` | Bateria e energia: consumo real, suspensão, GPU dedicada, plano de energia e correções com desfazer |
-| `src\Gui` + `gui\MainWindow.xaml` | Interface WPF (trabalho pesado em runspace separado) |
+| `src\Gui` + `gui\MainWindow.xaml` | Interface WPF: `Gui.ps1` monta a janela, `Paginas\` tem uma página por arquivo, `Tarefas.ps1` roda o trabalho num conjunto de runspaces aberto uma vez só |
 | `build.ps1` | Junta tudo em `dist\kbench.ps1` (arquivo único da release) |
 | `tools\Test-KBench.ps1` | Testes rápidos sem alterar o sistema |
 | `tools\Preview-KGui.ps1` | Renderiza cada página da GUI em PNG (fora da tela) pra revisar o visual |

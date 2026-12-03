@@ -1,138 +1,10 @@
 ﻿# ============================================================
-#  Programas e runtimes: instalar / desinstalar / atualizar.
-#  winget pros pacotes, recurso do Windows pro .NET 3.5 e
-#  Office Deployment Tool (CDN oficial da Microsoft) pro Microsoft 365.
+#  Pacotes (catálogo + os que o usuário adicionou): instalar,
+#  desinstalar e atualizar. winget e Chocolatey pros pacotes,
+#  recurso do Windows pro .NET 3.5 e Office Deployment Tool
+#  (CDN oficial da Microsoft) pro Microsoft 365.
+#  O winget em si fica em Winget.ps1; o Chocolatey em Chocolatey.ps1.
 # ============================================================
-
-# ── winget ─────────────────────────────────────────────────────
-function Get-KCaminhoWinget {
-    $c = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($c) { return $c.Source }
-    $a = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'
-    if (Test-Path $a) { return $a }
-    # Admin sem o alias no PATH: roda direto da pasta do pacote
-    $pk = Get-AppxPackage Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
-    if ($pk) { $e = Join-Path $pk.InstallLocation 'winget.exe'; if (Test-Path $e) { return $e } }
-}
-
-# Windows recém-instalado às vezes tem o winget provisionado mas não registrado; LTSC não tem nenhum.
-function Install-KWinget {
-    if (Get-KCaminhoWinget) { return $true }
-    Write-KLog 'winget não encontrado: registrando o Instalador de Aplicativos' Info
-    try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop } catch {}
-    if (Get-KCaminhoWinget) { Write-KLog 'winget pronto' OK; return $true }
-
-    Write-KLog 'Baixando o winget da Microsoft' Info
-    $dir = Join-Path $KB.Raiz 'cache\winget'
-    try {
-        $deps = @(
-            Get-KDownload 'https://aka.ms/Microsoft.VCLibs.x64.14.00.Desktop.appx' (Join-Path $dir 'VCLibs.appx')
-            Get-KDownload 'https://github.com/microsoft/microsoft-ui-xaml/releases/download/v2.8.6/Microsoft.UI.Xaml.2.8.x64.appx' (Join-Path $dir 'UIXaml.appx')
-        )
-        foreach ($d in $deps) { try { Add-AppxPackage -Path $d -ErrorAction Stop } catch {} }   # já instalada = erro inofensivo
-        Add-AppxPackage -Path (Get-KDownload 'https://aka.ms/getwinget' (Join-Path $dir 'winget.msixbundle')) -ErrorAction Stop
-    } catch { Write-KLog "Não deu pra instalar o winget: $($_.Exception.Message)" Erro }
-    if (Get-KCaminhoWinget) { Write-KLog 'winget instalado' OK; return $true }
-    Write-KLog 'Instale o "Instalador de Aplicativos" pela Microsoft Store e tente de novo.' Aviso
-    try { Start-Process 'ms-windows-store://pdp/?productid=9NBLGGH4NNS1' } catch {}
-    $false
-}
-
-function Get-KCodigoWinget([int]$Codigo) {
-    $hex = '0x{0:X8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes($Codigo), 0)
-    $r = switch ($hex) {
-        '0x00000000' { 'OK' }
-        '0x8A15002B' { 'Atual' }          # nenhuma atualização aplicável
-        '0x8A150061' { 'JaInstalado' }
-        '0x8A150109' { 'Reinicio' }       # instalado, falta reiniciar
-        '0x8A15010A' { 'Reinicio' }
-        '0x00000BC2' { 'Reinicio' }       # 3010 do MSI
-        '0x00000669' { 'Reinicio' }       # 1641
-        '0x8A150014' { 'NaoEncontrado' }  # desinstalar algo que não está instalado
-        '0x8A150010' { 'SemInstalador' }  # não há instalador pro escopo pedido (ex.: só existe por usuário)
-        '0x8A15007D' { 'EscopoUsuario' }  # instalado só pro usuário: admin não consegue desinstalar
-        default      { 'Erro' }
-    }
-    [pscustomobject]@{ Resultado = $r; Hex = $hex }
-}
-
-function Invoke-KWinget {
-    param(
-        [Parameter(Mandatory)][ValidateSet('install', 'uninstall', 'upgrade')][string]$Acao,
-        [string]$Pacote,             # vazio + upgrade = atualizar tudo
-        [string]$Fonte = 'winget',
-        [string]$Escopo,
-        [string]$Custom,
-        [string]$Override
-    )
-    $wg = Get-KCaminhoWinget
-    if (-not $wg) { return [pscustomobject]@{ Resultado = 'Erro'; Hex = 'sem winget'; Saida = @() } }
-    $a = @($Acao)
-    if ($Pacote) {
-        $a += '--id', "`"$Pacote`"", '--exact'
-        if ($Acao -ne 'uninstall' -and $Fonte) { $a += '--source', $Fonte }
-        if ($Escopo) { $a += '--scope', $Escopo }
-        if ($Acao -eq 'install' -and $Override) { $a += '--override', "`"$Override`"" }
-        elseif ($Acao -eq 'install' -and $Custom) { $a += '--custom', "`"$Custom`"" }
-    } else { $a += '--all' }
-    $a += '--silent', '--disable-interactivity', '--accept-source-agreements'
-    if ($Acao -ne 'uninstall') { $a += '--accept-package-agreements' }
-    $r = Invoke-KNativo $wg $a -Utf8 -TimeoutMin 45
-    $c = Get-KCodigoWinget $r.Codigo
-    [pscustomobject]@{ Resultado = $c.Resultado; Hex = $c.Hex; Saida = $r.Saida }
-}
-
-# Pacote instalado só pro usuário não sai com o winget elevado (0x8A15007D):
-# roda o winget como o usuário logado, sem elevação, por uma tarefa agendada temporária.
-function Invoke-KWingetComoUsuario {
-    param([Parameter(Mandatory)][string[]]$Argumentos)
-    $usuario = (Get-CimInstance Win32_ComputerSystem).UserName
-    if (-not $usuario) { Write-KLog 'Nenhum usuário logado pra rodar o winget sem elevação' Aviso; return $null }
-    $saida = Join-Path $env:PUBLIC "kbench-winget-$PID.txt"
-    $nome = "K-Bench winget $PID"
-    $cmd = "/c `"`"%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe`" $($Argumentos -join ' ') > `"$saida`" 2>&1`""
-    try {
-        $acao = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $cmd
-        $princ = New-ScheduledTaskPrincipal -UserId $usuario -LogonType Interactive -RunLevel Limited
-        Register-ScheduledTask -TaskName $nome -Action $acao -Principal $princ -Force -ErrorAction Stop | Out-Null
-        Start-ScheduledTask -TaskName $nome -ErrorAction Stop
-        $limite = (Get-Date).AddMinutes(20)
-        Start-Sleep -Seconds 2
-        while ((Get-ScheduledTask -TaskName $nome).State -in 'Running', 'Queued' -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 700 }
-        $cod = [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32](Get-ScheduledTaskInfo -TaskName $nome).LastTaskResult), 0)
-        if (Test-Path $saida) {
-            foreach ($l in Get-Content $saida -Encoding UTF8) {
-                $l = $l.Trim()
-                if ($l -and $l.Length -gt 2 -and $l -notmatch '[█▒]|\d\s?[KMG]B\s/\s|^\s*[-\\|/]\s*$') { Write-KLog $l Detalhe }
-            }
-        }
-        Get-KCodigoWinget $cod
-    } catch {
-        Write-KLog "Não deu pra rodar como usuário: $($_.Exception.Message)" Erro
-        $null
-    } finally {
-        Unregister-ScheduledTask -TaskName $nome -Confirm:$false -ErrorAction SilentlyContinue
-        Remove-Item $saida -Force -ErrorAction SilentlyContinue
-    }
-}
-
-# Ids instalados que o winget reconhece (winget export: JSON, não depende do idioma)
-function Get-KPacotesInstalados {
-    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    $wg = Get-KCaminhoWinget
-    if (-not $wg) { return , $set }
-    $arq = Join-Path $env:TEMP "kbench-winget-$PID.json"
-    Remove-Item $arq -ErrorAction SilentlyContinue
-    Invoke-KNativo $wg @('export', '-o', "`"$arq`"", '--accept-source-agreements', '--disable-interactivity') -Utf8 -SemLog | Out-Null
-    if (Test-Path $arq) {
-        try {
-            $j = Get-Content $arq -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach ($s in $j.Sources) { foreach ($pk in $s.Packages) { [void]$set.Add($pk.PackageIdentifier) } }
-        } catch {}
-        Remove-Item $arq -ErrorAction SilentlyContinue
-    }
-    , $set
-}
 
 function Get-KOfficeInstalado {
     $ids = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -Name ProductReleaseIds -ErrorAction SilentlyContinue).ProductReleaseIds
@@ -140,6 +12,10 @@ function Get-KOfficeInstalado {
 }
 
 function Test-KRecursoAtivo([string]$Nome) {
+    # .NET 3.5 pelo registro: o Win32_OptionalFeature leva ~3 s
+    if ($Nome -eq 'NetFx3') {
+        return ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5' -Name Install -ErrorAction SilentlyContinue).Install -eq 1)
+    }
     $f = Get-CimInstance Win32_OptionalFeature -Filter "Name='$Nome'" -ErrorAction SilentlyContinue
     [bool]($f -and $f.InstallState -eq 1)
 }
@@ -152,8 +28,9 @@ function Get-KSituacaoProgramas {
     foreach ($p in Get-KProgramas) {
         $pacotes = @($p.Pacote -split ',')
         $n = switch ($p.Fonte) {
-            'odt'  { [int]($office -contains $p.Pacote) }
-            'feat' { [int](Test-KRecursoAtivo $p.Pacote) }
+            'odt'   { [int]($office -contains $p.Pacote) }
+            'feat'  { [int](Test-KRecursoAtivo $p.Pacote) }
+            'choco' { [int](Test-KChocoInstalado $p.Pacote) }
             default {
                 if ($p.Arquivo -and (Test-Path ([Environment]::ExpandEnvironmentVariables($p.Arquivo)))) { $pacotes.Count }
                 else { @($pacotes | Where-Object { $inst.Contains($_) }).Count }
@@ -230,9 +107,11 @@ function Install-KPrograma {
     }
     $final = 'OK'
     foreach ($pk in $p.Pacote -split ',') {
-        # Pra máquina toda (vale pra todas as contas e o admin consegue desinstalar depois);
-        # se o pacote só tem instalador por usuário, instala assim mesmo
-        if ($p.Fonte -eq 'winget') {
+        if ($p.Fonte -eq 'choco') {
+            $r = Invoke-KChoco install $pk
+        } elseif ($p.Fonte -eq 'winget') {
+            # Pra máquina toda (vale pra todas as contas e o admin consegue desinstalar depois);
+            # se o pacote só tem instalador por usuário, instala assim mesmo
             $r = Invoke-KWinget install $pk $p.Fonte -Escopo machine -Custom $p.Custom -Override $p.Override
             if ($r.Resultado -eq 'SemInstalador') { Write-KLog "$pk só instala por usuário" Detalhe; $r = Invoke-KWinget install $pk $p.Fonte -Custom $p.Custom -Override $p.Override }
         } else { $r = Invoke-KWinget install $pk $p.Fonte }
@@ -262,11 +141,14 @@ function Uninstall-KPrograma {
     $final = 'OK'
     $pacotes = @($p.Pacote -split ','); [array]::Reverse($pacotes)
     foreach ($pk in $pacotes) {
-        $r = Invoke-KWinget uninstall $pk $p.Fonte
-        if ($r.Resultado -eq 'EscopoUsuario') {
-            Write-KLog 'Instalado só pro usuário: desinstalando sem elevação' Detalhe
-            $u = Invoke-KWingetComoUsuario @('uninstall', '--id', "`"$pk`"", '--exact', '--silent', '--disable-interactivity', '--accept-source-agreements')
-            if ($u) { $r = $u }
+        if ($p.Fonte -eq 'choco') { $r = Invoke-KChoco uninstall $pk }
+        else {
+            $r = Invoke-KWinget uninstall $pk $p.Fonte
+            if ($r.Resultado -eq 'EscopoUsuario') {
+                Write-KLog 'Instalado só pro usuário: desinstalando sem elevação' Detalhe
+                $u = Invoke-KWingetComoUsuario @('uninstall', '--id', "`"$pk`"", '--exact', '--silent', '--disable-interactivity', '--accept-source-agreements')
+                if ($u) { $r = $u }
+            }
         }
         if ($r.Resultado -notin 'OK', 'NaoEncontrado', 'Reinicio') { $final = 'Erro'; Write-KLog "$pk`: falhou ($($r.Hex))" Erro }
     }
@@ -274,33 +156,61 @@ function Uninstall-KPrograma {
     $final
 }
 
+# ── Atualizar ──────────────────────────────────────────────────
+# Um por um (dá pra mostrar o progresso real e o que falhou). Sem lista = tudo que o winget achar.
 function Update-KProgramas {
-    Write-KLog 'Atualizando todos os programas (winget upgrade --all)' Info
+    param([object[]]$Atualizacoes)
     if (-not (Install-KWinget)) { return }
-    $r = Invoke-KWinget upgrade
-    switch ($r.Resultado) {
-        { $_ -in 'OK', 'Atual' } { Write-KLog 'Programas atualizados' OK }
-        'Reinicio' { Write-KLog 'Programas atualizados (reinicie pra concluir)' OK }
-        default { Write-KLog "Alguns programas não atualizaram ($($r.Hex)). Veja as linhas acima." Aviso }
+    if (-not $PSBoundParameters.ContainsKey('Atualizacoes')) {
+        Write-KLog 'Procurando atualizações (winget)' Info
+        $Atualizacoes = @(Get-KAtualizacoesWinget)
     }
+    $Atualizacoes = @($Atualizacoes | Where-Object { $_ -and $_.Id })
+    if (-not $Atualizacoes) { Write-KLog 'Tudo atualizado' OK; return }
+    $res = @{ OK = 0; Erro = 0; Reinicio = 0 }
+    Start-KEtapas $Atualizacoes.Count 'Atualizando'
+    foreach ($u in $Atualizacoes) {
+        Step-KEtapa $u.Nome
+        Write-KLog "$($u.Nome): $($u.Versao) → $($u.Disponivel)" Info
+        $fonte = if ($u.Fonte -in 'winget', 'msstore') { $u.Fonte } else { $null }
+        $r = Invoke-KWinget upgrade $u.Id $fonte
+        if ($r.Resultado -eq 'EscopoUsuario') {
+            Write-KLog 'Instalado só pro usuário: atualizando sem elevação' Detalhe
+            $c = Invoke-KWingetComoUsuario @('upgrade', '--id', "`"$($u.Id)`"", '--exact', '--silent', '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements')
+            if ($c) { $r = $c }
+        }
+        switch ($r.Resultado) {
+            { $_ -in 'OK', 'Atual', 'JaInstalado' } { $res.OK++; Write-KLog "$($u.Nome): atualizado" OK }
+            'Reinicio' { $res.OK++; $res.Reinicio++; Write-KLog "$($u.Nome): atualizado (falta reiniciar)" OK }
+            default { $res.Erro++; Write-KLog "$($u.Nome): não atualizou ($($r.Hex))" Erro }
+        }
+    }
+    Stop-KEtapas
+    Write-KLog "Atualizações: $($res.OK) concluída(s)$(if ($res.Erro) { ", $($res.Erro) com erro" })" $(if ($res.Erro) { 'Aviso' } else { 'OK' })
+    if ($res.Reinicio) { Write-KLog 'Reinicie o PC pra concluir algumas atualizações.' Aviso }
 }
 
 function Invoke-KProgramas {
     param([string[]]$Instalar = @(), [string[]]$Desinstalar = @())
     $cat = @(Get-KProgramas)
     $ordem = @{}; for ($i = 0; $i -lt $cat.Count; $i++) { $ordem[$cat[$i].Id] = $i }   # runtimes primeiro
-    $precisaWinget = @($cat | Where-Object { $_.Id -in ($Instalar + $Desinstalar) -and $_.Fonte -in 'winget', 'msstore' })
-    if ($precisaWinget -and -not (Install-KWinget)) { return }
+    $mexe = @($cat | Where-Object { $_.Id -in ($Instalar + $Desinstalar) })
+    if (@($mexe | Where-Object Fonte -in 'winget', 'msstore') -and -not (Install-KWinget)) { return }
+    if (@($mexe | Where-Object Fonte -eq 'choco') -and -not (Install-KChoco)) { return }
 
     $res = @{ OK = 0; Erro = 0; Reinicio = 0 }
-    foreach ($id in $Desinstalar | Sort-Object { $ordem[$_] }) { $r = Uninstall-KPrograma $id; if ($r -eq 'Erro') { $res.Erro++ } elseif ($r -eq 'OK') { $res.OK++ } }
-    $total = @($Instalar).Count; $n = 0
+    $total = @($Instalar).Count + @($Desinstalar).Count
+    Start-KEtapas $total
+    foreach ($id in $Desinstalar | Sort-Object { $ordem[$_] }) {
+        Step-KEtapa "Removendo $(($cat | Where-Object Id -eq $id).Nome)"
+        $r = Uninstall-KPrograma $id; if ($r -eq 'Erro') { $res.Erro++ } elseif ($r -eq 'OK') { $res.OK++ }
+    }
     foreach ($id in $Instalar | Sort-Object { $ordem[$_] }) {
-        $n++
-        Write-KProgresso 'Programas' "$n de $total"
+        Step-KEtapa "Instalando $(($cat | Where-Object Id -eq $id).Nome)"
         $r = Install-KPrograma $id
         switch ($r) { 'OK' { $res.OK++ } 'Reinicio' { $res.OK++; $res.Reinicio++ } default { $res.Erro++ } }
     }
+    Stop-KEtapas
     $msg = "$($res.OK) concluído(s)$(if ($res.Erro) { ", $($res.Erro) com erro" })"
     Write-KLog "Programas: $msg" $(if ($res.Erro) { 'Aviso' } else { 'OK' })
     if ($res.Reinicio) { Write-KLog 'Reinicie o PC pra concluir algumas instalações.' Aviso }

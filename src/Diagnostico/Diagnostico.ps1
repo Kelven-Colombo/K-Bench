@@ -325,9 +325,9 @@ function Get-KDiagConfiabilidade {
         $st = if ($v -lt 3) { 'Critico' } elseif ($v -lt 6) { 'Atencao' } else { 'OK' }
         New-KAchado 'Estabilidade' 'Índice de estabilidade' $st "$v de 10 (Monitor de Confiabilidade)"
     }
-    $dmtf = [Management.ManagementDateTimeConverter]::ToDmtfDateTime((Get-Date).AddDays(-$Dias))
-    $falhas = Get-CimInstance Win32_ReliabilityRecords -Filter "SourceName='Application Error' AND TimeGenerated > '$dmtf'" -ErrorAction SilentlyContinue |
-              Group-Object ProductName | Sort-Object Count -Descending | Select-Object -First 5
+    # Travamentos pelo log de eventos (o mesmo que o Monitor de Confiabilidade mostra; Win32_ReliabilityRecords levava ~10 s)
+    $falhas = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; Id = 1000; StartTime = (Get-Date).AddDays(-$Dias) } -ErrorAction SilentlyContinue |
+              Group-Object { $_.Properties[0].Value } | Sort-Object Count -Descending | Select-Object -First 5
     if ($falhas) {
         $tot = ($falhas | Measure-Object Count -Sum).Sum
         $st  = if ($tot -gt 20) { 'Atencao' } else { 'Info' }
@@ -394,14 +394,16 @@ function Get-KDiagnostico {
         'Pendências'        = { Get-KDiagPendencias }
     }
     $achados = New-Object System.Collections.Generic.List[object]
+    Start-KEtapas $etapas.Count 'Diagnóstico'
     foreach ($nome in $etapas.Keys) {
-        Write-KProgresso 'Diagnóstico' $nome
+        Step-KEtapa $nome
         try {
             foreach ($a in @(& $etapas[$nome])) { if ($a) { $achados.Add($a) } }
         } catch {
             $achados.Add((New-KAchado 'Diagnóstico' $nome Info "Não foi possível verificar: $($_.Exception.Message)"))
         }
     }
+    Stop-KEtapas
 
     $ordem = @{ Critico = 0; Atencao = 1; Info = 2; OK = 3 }
     foreach ($a in $achados | Sort-Object { $ordem[$_.Status] }) {

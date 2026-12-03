@@ -139,6 +139,32 @@
       </Setter>
     </Style>
 
+    <!-- Botão só de ícone (ex.: tirar da lista) -->
+    <Style x:Key="BtnIcone" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Texto3}"/>
+      <Setter Property="FontFamily" Value="{StaticResource Icones}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocoTeclado}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="Transparent" CornerRadius="10">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Vermelho}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- Navegação lateral -->
     <Style x:Key="Nav" TargetType="RadioButton">
       <Setter Property="Foreground" Value="{DynamicResource LadoTexto}"/>
@@ -218,6 +244,31 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
               <Trigger Property="IsChecked" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource SegAtivo}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Pílula de escolha (ex.: categoria) -->
+    <Style x:Key="Escolha" TargetType="RadioButton">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocoTeclado}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Texto}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,0,6,6"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="bd" CornerRadius="14" Padding="12,5" BorderThickness="1" BorderBrush="{DynamicResource Borda}" Background="{DynamicResource FundoCartao}">
+              <ContentPresenter HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource LigadoFundo}"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LigadoBorda}"/>
+                <Setter Property="Foreground" Value="{DynamicResource LigadoTexto}"/>
+              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -520,8 +571,8 @@
           <RadioButton Name="NavManutencao" Style="{StaticResource Nav}" Tag="&#xE90F;" Content="Manutenção"/>
           <RadioButton Name="NavReparos" Style="{StaticResource Nav}" Tag="&#xE15E;" Content="Reparos"/>
           <RadioButton Name="NavTweaks" Style="{StaticResource Nav}" Tag="&#xE9E9;" Content="Otimizar"/>
-          <RadioButton Name="NavProgramas" Style="{StaticResource Nav}" Tag="&#xE7B8;" Content="Programas"/>
-          <RadioButton Name="NavDesinstalar" Style="{StaticResource Nav}" Tag="&#xE74D;" Content="Desinstalar"/>
+          <RadioButton Name="NavProgramas" Style="{StaticResource Nav}" Tag="&#xE71D;" Content="Programas"/>
+          <RadioButton Name="NavPacotes" Style="{StaticResource Nav}" Tag="&#xE7B8;" Content="Pacotes"/>
           <RadioButton Name="NavDrivers" Style="{StaticResource Nav}" Tag="&#xE950;" Content="Drivers"/>
           <RadioButton Name="NavImpressoras" Style="{StaticResource Nav}" Tag="&#xE749;" Content="Impressoras"/>
           <RadioButton Name="NavPerfis" Style="{StaticResource Nav}" Tag="&#xE77B;" Content="Perfis"/>
@@ -704,7 +755,7 @@
         </ScrollViewer>
       </Grid>
 
-      <!-- Programas e runtimes -->
+      <!-- Programas instalados: atualizar, desinstalar e caçar os rastros -->
       <Grid Name="PgProgramas" Margin="32,26,32,8" Visibility="Collapsed">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
@@ -713,84 +764,41 @@
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,16">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-            <Button Name="BtnProgVerificar" Content="Verificar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
-            <Button Name="BtnProgAtualizar" Content="Atualizar todos" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
-                    ToolTip="winget upgrade --all: atualiza tudo que o winget reconhece, não só o que está nesta lista."/>
-            <Button Name="BtnProgAplicar" Content="Instalar selecionados"/>
+            <Button Name="BtnAppsRecarregar" Content="Recarregar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
+                    ToolTip="Lê de novo o que está instalado e procura atualizações"/>
+            <Button Name="BtnDesinstalar" Content="Desinstalar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
+            <Button Name="BtnAppsAtualizar" Content="Atualizar todos"
+                    ToolTip="Atualiza pelo winget, um por um. Com programas marcados, atualiza só eles."/>
           </StackPanel>
           <StackPanel>
             <TextBlock Text="Programas" Style="{StaticResource TituloPagina}"/>
-            <TextBlock Name="TxtResumoProgramas" Text="Marque o que instalar. Tudo de fonte oficial (winget, Microsoft Store, CDN do Office)." Style="{StaticResource SubPagina}"/>
+            <TextBlock Name="TxtResumoApps" Text="Tudo o que está instalado: atualizar, desinstalar e caçar os rastros." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
         <DockPanel Grid.Row="1" Margin="0,0,0,14" LastChildFill="False">
           <Border DockPanel.Dock="Left" Background="{DynamicResource SegFundo}" BorderBrush="{DynamicResource Linha}" BorderThickness="1" CornerRadius="14" Padding="3">
             <StackPanel Orientation="Horizontal">
-              <RadioButton Name="RbPresetBasico" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Básico" Tag="Basico"
-                           ToolTip="PC de cliente: navegador, PDF, 7-Zip, VLC, AnyDesk e runtimes"/>
-              <RadioButton Name="RbPresetMC" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="MC Serviços" Tag="MC"
-                           ToolTip="Loja: Chrome, Google Drive, Affinity, WhatsApp e runtimes"/>
-              <RadioButton Name="RbPresetTecnico" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Técnico" Tag="Tecnico"
-                           ToolTip="Bancada: CrystalDiskInfo, HWiNFO, CPU-Z, Rufus, Everything..."/>
-              <RadioButton Name="RbPresetDev" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Dev" Tag="Dev"
-                           ToolTip="Git, VS Code, Python, Node, JDK 21 e PowerShell 7, já configurados"/>
-              <RadioButton Name="RbPresetRuntimes" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Runtimes" Tag="Runtimes"
-                           ToolTip="Visual C++, .NET, DirectX: o que os All-in-One instalam"/>
+              <RadioButton Name="RbAppsTodos" Style="{StaticResource Segmento}" GroupName="FiltroApps" Content="Todos" IsChecked="True"/>
+              <RadioButton Name="RbAppsAtualizar" Style="{StaticResource Segmento}" GroupName="FiltroApps" Content="Com atualização"/>
             </StackPanel>
           </Border>
-          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-            <Button Name="BtnProgMarcar" Content="Marcar tudo" Style="{StaticResource BtnMini}" Margin="0,0,6,0"
-                    ToolTip="Marca tudo o que está aparecendo (respeita o filtro) e ainda não está instalado"/>
-            <Button Name="BtnProgDesmarcar" Content="Desmarcar tudo" Style="{StaticResource BtnMini}" Margin="0"/>
-          </StackPanel>
-          <Grid DockPanel.Dock="Right" Width="200" VerticalAlignment="Center">
-            <TextBox Name="TxtBuscaProg"/>
-            <TextBlock Name="TxtBuscaDica" Text="Filtrar…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
-                       VerticalAlignment="Center" Margin="11,0,0,0"/>
-          </Grid>
-        </DockPanel>
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-          <StackPanel Name="PnlProgramas">
-            <TextBlock Text="Verificando o que já está instalado…" Foreground="{DynamicResource Texto2}" Margin="0,8"/>
-          </StackPanel>
-        </ScrollViewer>
-      </Grid>
-
-      <!-- Desinstalador completo -->
-      <Grid Name="PgDesinstalar" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,16">
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-            <Button Name="BtnDesAtualizar" Content="Atualizar lista" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
-            <Button Name="BtnDesinstalar" Content="Desinstalar"/>
-          </StackPanel>
-          <StackPanel>
-            <TextBlock Text="Desinstalar" Style="{StaticResource TituloPagina}"/>
-            <TextBlock Name="TxtResumoDes" Text="Roda o desinstalador e depois caça os rastros: pastas, registro, atalhos, serviços e tarefas." Style="{StaticResource SubPagina}"/>
-          </StackPanel>
-        </DockPanel>
-        <DockPanel Grid.Row="1" Margin="0,0,0,14" LastChildFill="False">
-          <CheckBox Name="ChkDesSilencioso" DockPanel.Dock="Left" IsChecked="True" VerticalAlignment="Center"
+          <CheckBox Name="ChkDesSilencioso" DockPanel.Dock="Left" IsChecked="True" VerticalAlignment="Center" Margin="16,0,0,0"
                     ToolTip="Usa o modo silencioso do instalador quando ele tem (MSI, Inno, NSIS). Sem isso, o desinstalador abre as telas dele.">
             <TextBlock Text="Desinstalar em silêncio quando der" Foreground="{DynamicResource Texto2}"/>
           </CheckBox>
           <Grid DockPanel.Dock="Right" Width="240" VerticalAlignment="Center">
-            <TextBox Name="TxtBuscaDes"/>
-            <TextBlock Name="TxtBuscaDesDica" Text="Filtrar por nome ou fabricante…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
+            <TextBox Name="TxtBuscaApps"/>
+            <TextBlock Name="TxtBuscaAppsDica" Text="Filtrar por nome ou fabricante…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
                        VerticalAlignment="Center" Margin="11,0,0,0"/>
           </Grid>
         </DockPanel>
         <Border Name="BrdApps" Grid.Row="2" Style="{StaticResource Cartao}" Padding="6,12,6,4">
-          <DataGrid Name="DgApps" SelectionMode="Extended">
+          <DataGrid Name="DgApps" SelectionMode="Extended" EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
             <DataGrid.Columns>
               <DataGridTemplateColumn Width="40">
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate>
-                    <CheckBox Style="{StaticResource Marca}" Margin="0,3,0,0"
+                    <CheckBox Style="{StaticResource Marca}" Margin="0,7,0,0"
                               IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}, Mode=TwoWay}"/>
                   </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
@@ -798,17 +806,45 @@
               <DataGridTemplateColumn Header="PROGRAMA" Width="*">
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate>
-                    <StackPanel>
-                      <TextBlock Text="{Binding Nome}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                      <TextBlock Text="{Binding Editor}" Foreground="{DynamicResource Texto2}" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
+                    <DockPanel>
+                      <Grid DockPanel.Dock="Left" Width="32" Height="32" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <Border x:Name="letra" CornerRadius="9" Background="{DynamicResource PilNeutro}" Visibility="Collapsed">
+                          <TextBlock Text="{Binding Letra, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource PilNeutroTxt}"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <Image Source="{Binding Imagem, Mode=OneWay}" Width="28" Height="28" RenderOptions.BitmapScalingMode="HighQuality"/>
+                      </Grid>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Nome, Mode=OneWay}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Editor, Mode=OneWay}" Foreground="{DynamicResource Texto2}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding Imagem}" Value="{x:Null}"><Setter TargetName="letra" Property="Visibility" Value="Visible"/></DataTrigger>
+                    </DataTemplate.Triggers>
                   </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="VERSÃO" Binding="{Binding Versao}" Width="110"/>
-              <DataGridTextColumn Header="TAMANHO" Binding="{Binding Tamanho}" Width="80"/>
-              <DataGridTextColumn Header="INSTALADO EM" Binding="{Binding Data}" Width="100"/>
-              <DataGridTextColumn Header="ORIGEM" Binding="{Binding Escopo}" Width="125"/>
+              <DataGridTemplateColumn Header="VERSÃO" Width="135">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Versao, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Versao, Mode=OneWay}"/>
+                      <Border x:Name="nova" CornerRadius="9" Padding="8,1" Margin="0,3,0,0" HorizontalAlignment="Left" Background="{DynamicResource PilMarca}">
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PilMarcaTxt}" TextTrimming="CharacterEllipsis">
+                          <Run Text="&#x2191; "/><Run Text="{Binding Atualizacao, Mode=OneWay}"/>
+                        </TextBlock>
+                      </Border>
+                    </StackPanel>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding Atualizacao}" Value="{x:Null}"><Setter TargetName="nova" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="TAMANHO" Binding="{Binding Tamanho, Mode=OneWay}" Width="78"/>
+              <DataGridTextColumn Header="INSTALADO EM" Binding="{Binding Data, Mode=OneWay}" Width="100"/>
+              <DataGridTextColumn Header="ORIGEM" Binding="{Binding Escopo, Mode=OneWay}" Width="118"/>
             </DataGrid.Columns>
           </DataGrid>
         </Border>
@@ -830,6 +866,92 @@
             </Border>
           </ScrollViewer>
         </DockPanel>
+      </Grid>
+
+      <!-- Pacotes: catálogo pra instalar (com os que o usuário adiciona) -->
+      <Grid Name="PgPacotes" Margin="32,26,32,8" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,16">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+            <Button Name="BtnPacVerificar" Content="Verificar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
+            <Button Name="BtnPacAdicionar" Content="Adicionar pacote" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
+                    ToolTip="Põe na lista qualquer pacote do winget ou do Chocolatey"/>
+            <Button Name="BtnPacInstalar" Content="Instalar selecionados"/>
+          </StackPanel>
+          <StackPanel>
+            <TextBlock Text="Pacotes" Style="{StaticResource TituloPagina}"/>
+            <TextBlock Name="TxtResumoPacotes" Text="Marque o que instalar. Tudo de fonte oficial (winget, Chocolatey, Microsoft Store, CDN do Office)." Style="{StaticResource SubPagina}"/>
+          </StackPanel>
+        </DockPanel>
+        <DockPanel Grid.Row="1" Margin="0,0,0,14" LastChildFill="False">
+          <Border DockPanel.Dock="Left" Background="{DynamicResource SegFundo}" BorderBrush="{DynamicResource Linha}" BorderThickness="1" CornerRadius="14" Padding="3">
+            <StackPanel Orientation="Horizontal">
+              <RadioButton Name="RbPresetBasico" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Básico" Tag="Basico"
+                           ToolTip="PC de cliente: navegador, PDF, 7-Zip, VLC, AnyDesk e runtimes"/>
+              <RadioButton Name="RbPresetMC" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="MC Serviços" Tag="MC"
+                           ToolTip="Loja: Chrome, Google Drive, Affinity, WhatsApp e runtimes"/>
+              <RadioButton Name="RbPresetTecnico" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Técnico" Tag="Tecnico"
+                           ToolTip="Bancada: CrystalDiskInfo, HWiNFO, CPU-Z, Rufus, Everything..."/>
+              <RadioButton Name="RbPresetDev" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Dev" Tag="Dev"
+                           ToolTip="Git, VS Code, Python, Node, JDK 21 e PowerShell 7, já configurados"/>
+              <RadioButton Name="RbPresetRuntimes" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Runtimes" Tag="Runtimes"
+                           ToolTip="Visual C++, .NET, DirectX: o que os All-in-One instalam"/>
+            </StackPanel>
+          </Border>
+          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+            <Button Name="BtnPacMarcar" Content="Marcar tudo" Style="{StaticResource BtnMini}" Margin="0,0,6,0"
+                    ToolTip="Marca tudo o que está aparecendo (respeita o filtro) e ainda não está instalado"/>
+            <Button Name="BtnPacDesmarcar" Content="Desmarcar tudo" Style="{StaticResource BtnMini}" Margin="0,0,6,0"/>
+            <Button Name="BtnPacOcultos" Style="{StaticResource BtnMini}" Margin="0" Visibility="Collapsed"
+                    ToolTip="Volta pra lista os pacotes padrão que você tirou"/>
+          </StackPanel>
+          <Grid DockPanel.Dock="Right" Width="200" VerticalAlignment="Center">
+            <TextBox Name="TxtBuscaPac"/>
+            <TextBlock Name="TxtBuscaPacDica" Text="Filtrar…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
+                       VerticalAlignment="Center" Margin="11,0,0,0"/>
+          </Grid>
+        </DockPanel>
+        <Border Name="PnlAddPacote" Grid.Row="2" Style="{StaticResource Cartao}" Padding="18,16" Margin="0,0,0,16" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock Text="Adicionar pacote" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Texto2}" FontSize="13" Margin="0,2,0,12"
+                       Text="Cole a linha de instalação do winget ou do Chocolatey, ou só o Id. Ex.: winget install --id Obsidian.Obsidian  ·  choco install vlc"/>
+            <DockPanel>
+              <Button Name="BtnPacBuscar" DockPanel.Dock="Right" Content="Buscar" Style="{StaticResource BtnSec}" Margin="8,0,0,0"/>
+              <TextBox Name="TxtPacLinha" FontFamily="Cascadia Mono, Consolas" FontSize="13.5"/>
+            </DockPanel>
+            <StackPanel Name="PnlPacResultado" Visibility="Collapsed" Margin="0,16,0,0">
+              <DockPanel>
+                <Grid Name="GrdPacIcone" DockPanel.Dock="Left" Width="40" Height="40" Margin="0,18,14,0" VerticalAlignment="Top"/>
+                <StackPanel>
+                  <TextBlock Text="NOME NA LISTA" Style="{StaticResource Secao}" Margin="0,0,0,4"/>
+                  <TextBox Name="TxtPacNome"/>
+                  <TextBlock Name="TxtPacInfo" TextWrapping="Wrap" Foreground="{DynamicResource Texto2}" FontSize="13" Margin="0,6,0,0"/>
+                </StackPanel>
+              </DockPanel>
+              <TextBlock Text="CATEGORIA" Style="{StaticResource Secao}" Margin="0,14,0,6"/>
+              <WrapPanel Name="PnlPacCategorias"/>
+              <DockPanel Margin="0,4,0,0" LastChildFill="False">
+                <TextBlock Text="Ou uma nova:" Foreground="{DynamicResource Texto2}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <TextBox Name="TxtPacCategoriaNova" Width="240"/>
+              </DockPanel>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+              <Button Name="BtnPacCancelar" Content="Cancelar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
+              <Button Name="BtnPacSalvar" Content="Pôr na lista" Style="{StaticResource BtnSec}" IsEnabled="False"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+          <StackPanel Name="PnlPacotes">
+            <TextBlock Text="Verificando o que já está instalado…" Foreground="{DynamicResource Texto2}" Margin="0,8"/>
+          </StackPanel>
+        </ScrollViewer>
       </Grid>
 
       <!-- Drivers -->
@@ -1032,7 +1154,7 @@
             <Border DockPanel.Dock="Left" Background="{DynamicResource SegFundo}" BorderBrush="{DynamicResource Linha}" BorderThickness="1" CornerRadius="14" Padding="3">
               <StackPanel Orientation="Horizontal">
                 <RadioButton Name="RbPfAjustes" Style="{StaticResource Segmento}" GroupName="SecaoPerfil" Content="Ajustes" IsChecked="True"/>
-                <RadioButton Name="RbPfProgramas" Style="{StaticResource Segmento}" GroupName="SecaoPerfil" Content="Programas"/>
+                <RadioButton Name="RbPfProgramas" Style="{StaticResource Segmento}" GroupName="SecaoPerfil" Content="Pacotes"/>
                 <RadioButton Name="RbPfImpressoras" Style="{StaticResource Segmento}" GroupName="SecaoPerfil" Content="Impressoras"/>
                 <RadioButton Name="RbPfGeral" Style="{StaticResource Segmento}" GroupName="SecaoPerfil" Content="Geral"/>
               </StackPanel>
@@ -1167,7 +1289,9 @@
 
       <!-- Status -->
       <DockPanel Grid.Row="3" Margin="34,10,32,14">
-        <ProgressBar Name="PbOcupado" DockPanel.Dock="Right" Width="160" IsIndeterminate="True" Visibility="Collapsed" VerticalAlignment="Center"/>
+        <TextBlock Name="TxtPct" DockPanel.Dock="Right" Width="46" TextAlignment="Right" FontSize="13" Foreground="{DynamicResource Texto2}"
+                   VerticalAlignment="Center" Visibility="Collapsed"/>
+        <ProgressBar Name="PbOcupado" DockPanel.Dock="Right" Width="240" Maximum="100" IsIndeterminate="True" Visibility="Collapsed" VerticalAlignment="Center" Margin="16,0,0,0"/>
         <TextBlock Name="TxtStatus" Text="Pronto" Foreground="{DynamicResource Texto2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Grid>

@@ -92,6 +92,18 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
 - Instaladores fora do winget: baixados da URL oficial do fabricante.
 - Preferência por gratuitos/open source (ex.: Affinity em vez de Adobe).
 
+### 2.4.0 Programas e Pacotes (v1.2, 03/12/2026)
+- Aba **Programas** = gerenciador do que está instalado: lista com ícone, versão, atualização disponível (winget),
+  filtro "Com atualização", atualizar (um, vários ou todos) e desinstalar completo (abaixo).
+- Aba **Pacotes** (antiga Programas) = catálogo pra instalar, com ícone do site oficial (favicon em cache) e presets.
+  Dá pra tirar qualquer pacote da lista (os padrão ficam ocultos e voltam em "Mostrar ocultos") e adicionar outro
+  colando a linha do winget ou do Chocolatey: o K-Bench lê nome, descrição e site, sugere a categoria e deixa trocar.
+  Fica em `estado\pacotes.json`. Chocolatey é instalado pelo instalador oficial só quando um pacote dele é usado.
+- Progresso real: etapas aninhadas ("Instalando: Chrome (2 de 4)") + o % que winget, DISM, SFC e downloads mostram;
+  aparece na barra, com número, e no ícone da barra de tarefas.
+- Velocidade: runspaces abertos uma vez e reaproveitados; listas carregam em segundo plano ao abrir a janela;
+  verificação dos ajustes, do .NET 3.5 e da confiabilidade sem as consultas lentas (de ~10 s pra milissegundos).
+
 ### 2.4.1 Desinstalador completo (tipo Revo) — **entregue (v1, 19/11/2026)**
 - Lista o que está instalado (registro de desinstalação de máquina, 32 bits e usuário + apps da Store).
 - Roda o desinstalador do programa em silêncio quando dá (MSI, Inno, NSIS, QuietUninstallString); senão, interativo.

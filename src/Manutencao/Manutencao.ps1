@@ -282,8 +282,11 @@ function Invoke-KManutencao {
     $livreAntes = Get-KEspacoLivreGB $letra
     Write-KLog "Manutenção $Modo | etapas: $($Etapas -join ', ')"
 
-    $ordem = (Get-KEtapasManutencao).Id   # sempre na ordem certa, independente de como veio
-    foreach ($e in $ordem | Where-Object { $Etapas -contains $_ }) {
+    $todas = @(Get-KEtapasManutencao)   # sempre na ordem certa, independente de como veio
+    $rodar = @($todas.Id | Where-Object { $Etapas -contains $_ })
+    Start-KEtapas $rodar.Count 'Manutenção'
+    foreach ($e in $rodar) {
+        Step-KEtapa ($todas | Where-Object Id -eq $e).Nome
         try {
             switch ($e) {
                 'PontoRestauracao' { Write-KLog 'Ponto de restauração' Titulo; New-KPontoRestauracao "K-Bench - manutenção $Modo" | Out-Null }
@@ -300,6 +303,7 @@ function Invoke-KManutencao {
             Write-KLog "Etapa $e falhou: $($_.Exception.Message)" Erro
         }
     }
+    Stop-KEtapas
 
     Write-KLog 'Resumo' Titulo
     $liberado = [math]::Round((Get-KEspacoLivreGB $letra) - $livreAntes, 2)

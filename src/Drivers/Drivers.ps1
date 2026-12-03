@@ -234,8 +234,11 @@ function Install-KAtualizacoesDrivers {
     New-KPontoRestauracao 'K-Bench - drivers' | Out-Null
     Save-KDriversAtuais $Itens
     $wu = @($Itens | Where-Object { $_.Fonte -eq 'Windows Update' -and $_.UpdateId } | ForEach-Object UpdateId)
-    if ($wu) { Install-KDriversWindowsUpdate $wu | Out-Null }
-    foreach ($n in $Itens | Where-Object Fonte -eq 'NVIDIA') { Install-KDriverNvidia $n | Out-Null }
+    $nv = @($Itens | Where-Object Fonte -eq 'NVIDIA')
+    Start-KEtapas ([int][bool]$wu + $nv.Count) 'Drivers'
+    if ($wu) { Step-KEtapa "Windows Update ($($wu.Count))"; Install-KDriversWindowsUpdate $wu | Out-Null }
+    foreach ($n in $nv) { Step-KEtapa "NVIDIA $($n.Disponivel)"; Install-KDriverNvidia $n | Out-Null }
+    Stop-KEtapas
 }
 
 # ── Repositório de drivers (C:\Windows\System32\DriverStore) ───

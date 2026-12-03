@@ -6,36 +6,49 @@
 # ============================================================
 
 # ── Lista de instalados (a mesma do Painel de Controle + apps da Store) ──
+# Lê o registro pela API do .NET: o Get-ItemProperty chave por chave levava ~1 s.
 function Get-KAppsInstalados {
     $raizes = @(
-        @{ C = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'; E = 'Máquina' }
-        @{ C = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'; E = 'Máquina (32 bits)' }
-        @{ C = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'; E = 'Usuário' }
+        @{ H = [Microsoft.Win32.Registry]::LocalMachine; C = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'; E = 'Máquina' }
+        @{ H = [Microsoft.Win32.Registry]::LocalMachine; C = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'; E = 'Máquina (32 bits)' }
+        @{ H = [Microsoft.Win32.Registry]::CurrentUser; C = 'Software\Microsoft\Windows\CurrentVersion\Uninstall'; E = 'Usuário' }
     )
+    $campos = 'DisplayName', 'DisplayVersion', 'Publisher', 'SystemComponent', 'ParentKeyName', 'ReleaseType', 'UninstallString', 'QuietUninstallString',
+              'EstimatedSize', 'InstallDate', 'InstallLocation', 'WindowsInstaller', 'DisplayIcon'
     $vistos = @{}
     $lista = foreach ($r in $raizes) {
-        foreach ($k in Get-ChildItem $r.C -ErrorAction SilentlyContinue) {
-            $v = Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue
+        $raiz = $r.H.OpenSubKey($r.C)
+        if (-not $raiz) { continue }
+        foreach ($nomeChave in $raiz.GetSubKeyNames()) {
+            $k = $raiz.OpenSubKey($nomeChave)
+            if (-not $k) { continue }
+            $v = @{}; foreach ($c in $campos) { $v[$c] = $k.GetValue($c) }
+            $caminho = $k.Name; $k.Close()
             if (-not $v.DisplayName -or $v.SystemComponent -eq 1 -or $v.ParentKeyName -or
                 "$($v.ReleaseType)" -match 'Update|Hotfix' -or -not ($v.UninstallString -or $v.QuietUninstallString)) { continue }
             $chaveDup = "$($v.DisplayName)|$($v.DisplayVersion)"
             if ($vistos[$chaveDup]) { continue }
             $vistos[$chaveDup] = $true
+            $v = [pscustomobject]$v
             $pasta = Get-KPastaApp $v
             $exe = (Split-KLinhaComando "$($v.UninstallString)")[0]
             $data = if ("$($v.InstallDate)" -match '^(\d{4})(\d{2})(\d{2})$') { "$($Matches[3])/$($Matches[2])/$($Matches[1])" } else { '' }
+            $nome = "$($v.DisplayName)".Trim()
             [pscustomobject]@{
-                Nome = "$($v.DisplayName)".Trim(); Versao = "$($v.DisplayVersion)"; Editor = "$($v.Publisher)".Trim()
+                Nome = $nome; Versao = "$($v.DisplayVersion)"; Editor = "$($v.Publisher)".Trim()
                 Tamanho = if ($v.EstimatedSize) { Format-KTamanho ([double]$v.EstimatedSize * 1KB) } else { '' }
                 Bytes = [double]$v.EstimatedSize * 1KB
                 Data = $data; Escopo = $r.E; Tipo = 'Win32'
-                Chave = $k.Name; ChavePS = $k.PSPath; Codigo = $k.PSChildName
-                Pasta = $pasta
+                Chave = $caminho; ChavePS = "Registry::$caminho"; Codigo = $nomeChave
+                Pasta = $pasta; Local = $null
                 Desinstalar = "$($v.UninstallString)"; Silencioso = "$($v.QuietUninstallString)"
                 Msi = ($v.WindowsInstaller -eq 1)
                 Quebrado = [bool]($exe -and $exe -notmatch 'msiexec' -and -not (Test-Path -LiteralPath $exe))
+                IconeFonte = "$($v.DisplayIcon)"; Icone = $null; Letra = (Get-KLetra $nome)
+                Atualizacao = $null; WingetId = $null; WingetFonte = $null
             }
         }
+        $raiz.Close()
     }
     # Apps da Microsoft Store instalados pelo usuário (nome bonito vem do Menu Iniciar)
     $nomes = @{}
@@ -47,10 +60,32 @@ function Get-KAppsInstalados {
         [pscustomobject]@{
             Nome = $n; Versao = "$($a.Version)"; Editor = $(if ($a.Publisher -match '^CN=([^,]+)' -and $Matches[1] -notmatch '^[0-9A-Fa-f-]{36}$') { $Matches[1] } else { '' }); Tamanho = ''; Bytes = 0
             Data = ''; Escopo = 'Microsoft Store'; Tipo = 'Store'; Chave = $null; ChavePS = $null; Codigo = $a.PackageFullName
-            Pasta = $null; Desinstalar = ''; Silencioso = ''; Msi = $false; Quebrado = $false
+            Pasta = $null; Local = $a.InstallLocation; Desinstalar = ''; Silencioso = ''; Msi = $false; Quebrado = $false
+            IconeFonte = ''; Icone = $null; Letra = (Get-KLetra $n)
+            Atualizacao = $null; WingetId = $null; WingetFonte = $null
         }
     }
     @($lista) + @($store) | Sort-Object Nome
+}
+
+# Junta as atualizações do winget com a lista de instalados (pelo nome, que o winget tira do mesmo registro).
+# O que o winget achou e não está na lista (componente escondido etc.) entra como linha própria.
+function Merge-KAtualizacoesApps([object[]]$Apps, [object[]]$Atualizacoes) {
+    $extras = foreach ($u in @($Atualizacoes | Where-Object { $_ })) {
+        $nome = $u.Nome.TrimEnd('…', '.', ' ')
+        $cands = @($Apps | Where-Object { $_.Tipo -ne 'Winget' -and ($_.Nome -eq $u.Nome -or ($u.Nome -match '…$' -and $_.Nome.StartsWith($nome, [StringComparison]::OrdinalIgnoreCase))) })
+        if ($cands.Count -gt 1) { $mesma = @($cands | Where-Object Versao -eq $u.Versao); if ($mesma) { $cands = $mesma } }
+        if ($cands) {
+            foreach ($a in $cands) { $a.Atualizacao = $u.Disponivel; $a.WingetId = $u.Id; $a.WingetFonte = $u.Fonte }
+            continue
+        }
+        [pscustomobject]@{
+            Nome = $u.Nome; Versao = $u.Versao; Editor = ''; Tamanho = ''; Bytes = 0; Data = ''; Escopo = 'winget'; Tipo = 'Winget'
+            Chave = $null; ChavePS = $null; Codigo = $u.Id; Pasta = $null; Local = $null; Desinstalar = ''; Silencioso = ''; Msi = $false; Quebrado = $false
+            IconeFonte = ''; Icone = $null; Letra = (Get-KLetra $u.Nome); Atualizacao = $u.Disponivel; WingetId = $u.Id; WingetFonte = $u.Fonte
+        }
+    }
+    @($extras)
 }
 
 # Caminho dentro de outro (sem curingas: colchetes em nome de pasta quebrariam o -like)
@@ -152,6 +187,7 @@ function Wait-KArvoreProcesso([int]$Id, [int]$TimeoutMin = 30) {
 }
 
 function Test-KAppAindaInstalado($App) {
+    if ($App.Tipo -eq 'Winget') { return (Get-KPacotesInstalados).Contains($App.Codigo) }
     if ($App.Tipo -eq 'Store') { return [bool](Get-AppxPackage | Where-Object PackageFullName -eq $App.Codigo) }
     Test-Path -LiteralPath $App.ChavePS
 }
@@ -160,6 +196,11 @@ function Test-KAppAindaInstalado($App) {
 function Invoke-KDesinstaladorApp {
     param([Parameter(Mandatory)]$App, [bool]$Silencioso = $true)
     Write-KLog "Desinstalando $($App.Nome) $($App.Versao)" Info
+    if ($App.Tipo -eq 'Winget') {
+        $r = Invoke-KWinget uninstall $App.Codigo
+        if ($r.Resultado -notin 'OK', 'NaoEncontrado', 'Reinicio') { Write-KLog "winget não desinstalou ($($r.Hex))" Erro }
+        return $(if (Test-KAppAindaInstalado $App) { 'AindaInstalado' } else { 'Removido' })
+    }
     if ($App.Tipo -eq 'Store') {
         try { Remove-AppxPackage -Package $App.Codigo -ErrorAction Stop; Write-KLog 'App da Store removido' OK }
         catch { Write-KLog "Não deu pra remover: $($_.Exception.Message)" Erro }
@@ -397,11 +438,11 @@ function Invoke-KDesinstalacaoCompleta {
     $app = $apps[0]
     $st = Invoke-KDesinstaladorApp $app $Silencioso
     if ($st -eq 'AindaInstalado' -and -not $Forcar) { Write-KLog 'Nada removido. Use -Forcar pra limpar os rastros mesmo assim.' Aviso; return }
-    if ($app.Tipo -eq 'Store') { return }
+    if ($app.Tipo -in 'Store', 'Winget') { return }
     $r = @(Get-KRastrosApp $app -Forcado:($st -ne 'Removido'))
     foreach ($x in $r) { Write-KLog ("[{0}] {1}: {2} {3}" -f $x.Confianca, $x.Tipo, $x.Caminho, $x.Obs) Detalhe }
     $alta = @($r | Where-Object Confianca -eq 'Alta')
     if ($alta) { Remove-KRastros $alta $app.Nome | Out-Null } else { Write-KLog 'Nenhum rastro de confiança alta' OK }
     $media = @($r | Where-Object Confianca -ne 'Alta').Count
-    if ($media) { Write-KLog "$media item(ns) de confiança média ficaram (dados do usuário etc.); revise na aba Desinstalar." Info }
+    if ($media) { Write-KLog "$media item(ns) de confiança média ficaram (dados do usuário etc.); revise na aba Programas." Info }
 }

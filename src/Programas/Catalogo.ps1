@@ -2,9 +2,27 @@
 #  Catálogo de programas e runtimes. Tudo de fonte oficial:
 #  winget (repositório da Microsoft), Microsoft Store ou o CDN do Office.
 #  Presets: Basico (PC de cliente), MC (loja), Tecnico (bancada), Runtimes.
+#  Get-KProgramas junta este catálogo com o que o usuário adicionou
+#  (Personalizados.ps1) e marca o que ele tirou da lista (Oculto).
 # ============================================================
 
 function Get-KProgramas {
+    $cfg = Get-KConfigPacotes
+    $sites = Get-KSitesProgramas
+    $ocultos = @($cfg.Ocultos)
+    foreach ($p in Get-KCatalogoProgramas) {
+        $p | Add-Member NoteProperty Site $sites[$p.Id] -PassThru |
+             Add-Member NoteProperty Oculto ($ocultos -contains $p.Id) -PassThru |
+             Add-Member NoteProperty Personalizado $false -PassThru
+    }
+    foreach ($c in $cfg.Personalizados) {
+        [pscustomobject]@{ Id = "$($c.Id)"; Nome = "$($c.Nome)"; Descricao = "$($c.Descricao)"; Categoria = $(if ($c.Categoria) { "$($c.Categoria)" } else { 'Utilitários' })
+                           Pacote = "$($c.Pacote)"; Presets = @(); Fonte = "$($c.Fonte)"; Arquivo = $null; SemDesinstalar = $false
+                           Custom = ''; Override = ''; Site = "$($c.Site)"; Oculto = $false; Personalizado = $true }
+    }
+}
+
+function Get-KCatalogoProgramas {
     $p = {
         param($Id, $Nome, $Descricao, $Categoria, $Pacote, [string[]]$Presets = @(), $Fonte = 'winget', $Arquivo, [bool]$SemDesinstalar,
               [string]$Custom, [string]$Override)
@@ -78,7 +96,7 @@ function Get-KProgramas {
     & $p SevenZip  '7-Zip' 'Abre .zip, .rar, .7z...' $c '7zip.7zip' @('Basico', 'MC', 'Tecnico')
     & $p NanaZip   'NanaZip' '7-Zip com cara de Windows 11 (entra no menu de contexto novo).' $c 'M2Team.NanaZip'
     & $p WinRAR    'WinRAR' 'Pago (avaliação sem prazo).' $c 'RARLab.WinRAR'
-    & $p Revo      'Revo Uninstaller' 'Desinstalador com limpeza de rastros (o K-Bench também tem: aba Desinstalar).' $c 'RevoUninstaller.RevoUninstaller'
+    & $p Revo      'Revo Uninstaller' 'Desinstalador com limpeza de rastros (o K-Bench também tem: aba Programas).' $c 'RevoUninstaller.RevoUninstaller'
     & $p UniGetUI  'UniGetUI' 'Interface pro winget/Scoop/Chocolatey: ver e atualizar tudo instalado.' $c 'Devolutions.UniGetUI'
     & $p NotepadPP 'Notepad++' '' $c 'Notepad++.Notepad++' @('Tecnico')
     & $p Everything 'Everything' 'Busca de arquivos instantânea.' $c 'voidtools.Everything' @('Tecnico')
@@ -135,6 +153,31 @@ function Get-KProgramas {
     & $p Postman   'Postman' 'Testar APIs.' $c 'Postman.Postman'
     & $p Go        'Go' '' $c 'GoLang.Go'
     & $p Rust      'Rust (rustup)' '' $c 'Rustlang.Rustup'
+}
+
+# Site de cada programa: de onde vem o ícone da lista (favicon)
+function Get-KSitesProgramas {
+    $ms = 'www.microsoft.com'; $vs = 'visualstudio.microsoft.com'; $net = 'dotnet.microsoft.com'
+    @{
+        VC2005 = $vs; VC2008 = $vs; VC2010 = $vs; VC2012 = $vs; VC2013 = $vs; VC2015 = $vs
+        Net6 = $net; Net8 = $net; Net9 = $net; Net10 = $net; NetFx35 = $net; DotNetSdk = $net
+        DirectX = $ms; XNA = $ms; WebView2 = 'developer.microsoft.com'; Java = 'java.com'; OpenAL = 'openal.org'
+        Chrome = 'chrome.google.com'; ChromeBeta = 'chrome.google.com'; Firefox = 'www.firefox.com'; Brave = 'brave.com'; Helium = 'helium.computer'
+        M365Pessoal = 'microsoft365.com'; M365Empresas = 'microsoft365.com'; LibreOffice = 'libreoffice.org'; OnlyOffice = 'onlyoffice.com'
+        AcrobatReader = 'acrobat.adobe.com'; Sumatra = 'sumatrapdfreader.org'
+        GoogleDrive = 'drive.google.com'; WhatsApp = 'whatsapp.com'; Telegram = 'telegram.org'; Discord = 'discord.com'; Zoom = 'zoom.us'; Teams = 'teams.microsoft.com'
+        Affinity = 'affinity.studio'; Inkscape = 'inkscape.org'; Gimp = 'gimp.org'; VLC = 'videolan.org'; MPCHC = 'mpc-hc.org'; KLite = 'codecguide.com'
+        Spotify = 'spotify.com'; OBS = 'obsproject.com'; Audacity = 'audacityteam.org'; ShareX = 'getsharex.com'
+        SevenZip = '7-zip.org'; NanaZip = 'nanazip.app'; WinRAR = 'win-rar.com'; Revo = 'www.revouninstaller.com'; UniGetUI = 'unigetui.com'
+        NotepadPP = 'notepad-plus-plus.org'; Everything = 'voidtools.com'; PowerToys = $ms; Bitwarden = 'bitwarden.com'; qBittorrent = 'qbittorrent.org'
+        AnyDesk = 'anydesk.com'; TeamViewer = 'teamviewer.com'
+        CrystalDiskInfo = 'crystalmark.info'; HWiNFO = 'hwinfo.com'; CPUZ = 'cpuid.com'; HWMonitor = 'cpuid.com'; Rufus = 'rufus.ie'; DDU = 'wagnardsoft.com'
+        IntelDSA = 'intel.com'; NvidiaApp = 'nvidia.com'; Ventoy = 'ventoy.net'; Malwarebytes = 'malwarebytes.com'; BleachBit = 'bleachbit.org'
+        Steam = 'steampowered.com'; Epic = 'epicgames.com'; Hydra = 'hydralauncher.gg'
+        Git = 'git-scm.com'; VSCode = 'code.visualstudio.com'; Python = 'python.org'; NodeLTS = 'nodejs.org'; JDK21 = 'adoptium.net'; JDK25 = 'adoptium.net'
+        PowerShell7 = $ms; Terminal = $ms; GitHubDesktop = 'desktop.github.com'; Cursor = 'cursor.com'; IntelliJ = 'jetbrains.com'; PyCharm = 'jetbrains.com'
+        VisualStudio = $vs; AndroidStudio = 'developer.android.com'; WSL = $ms; Docker = 'docker.com'; Postman = 'postman.com'; Go = 'go.dev'; Rust = 'rust-lang.org'
+    }
 }
 
 function Get-KPresetsProgramas {

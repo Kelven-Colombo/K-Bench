@@ -43,18 +43,45 @@ Test-Passo 'XAML carrega' {
     "$(@($nomes).Count) controles"
 }
 
-Test-Passo 'Funções no runspace da GUI' {
-    $iss = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
-    Get-ChildItem function: | Where-Object { $_.Name -match '^\w+-K' } | ForEach-Object {
-        $iss.Commands.Add((New-Object Management.Automation.Runspaces.SessionStateFunctionEntry $_.Name, $_.Definition)) }
-    $iss.Variables.Add((New-Object Management.Automation.Runspaces.SessionStateVariableEntry 'KB', $KB, ''))
-    $rs = [runspacefactory]::CreateRunspace($iss); $rs.Open()
-    $p = [powershell]::Create(); $p.Runspace = $rs
-    $r = $p.AddScript('Get-KDiagSistema; Get-KReparos | Measure-Object | % Count').Invoke()
-    $rs.Dispose()
+Test-Passo 'Funções no conjunto de runspaces da GUI' {
+    $KB.LogSink = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
+    $p = New-KPowerShell { param($N) Start-KEtapas 2 'Teste'; Step-KEtapa 'um'; Write-KProgresso 'x' '50%' 50; Get-KDiagSistema; Get-KReparos | Measure-Object | % Count; $N } @{ N = 7 } $false
+    $r = $p.Invoke()
     if ($p.Streams.Error) { throw $p.Streams.Error[0] }
-    if (-not $r) { throw 'sem retorno' }
-    "$($r.Count) objetos"
+    $p.Dispose()
+    if (-not $r -or $r[-1] -ne 7) { throw 'sem retorno' }
+    $item = $null; $pct = -1
+    while ($KB.LogSink.TryDequeue([ref]$item)) { if ($item.Tipo -eq 'Progresso') { $pct = $item.Pct } }
+    $KB.LogSink = $null
+    Stop-KTarefas; $script:KPool = $null
+    if ($pct -ne 25) { throw "progresso chegou $pct% (esperado 25%)" }
+    "$($r.Count) objetos, progresso 25%"
+}
+Test-Passo 'Progresso: etapas aninhadas e % das linhas' {
+    $global:KEtapas = $null; $global:KSubPct = -1; $global:KSemProgresso = $true
+    Start-KEtapas 4 'A'; Step-KEtapa 'a'; Step-KEtapa 'b'; Start-KEtapas 2 'B'; Step-KEtapa 'x'; $global:KSubPct = 50
+    $g = Get-KPctGeral; Stop-KEtapas; Stop-KEtapas; $global:KSemProgresso = $false
+    if ($g -ne 31.3 -and $g -ne 31.2) { throw "aninhado deu $g" }
+    $l = @((Get-KPctLinha '  45%'), (Get-KPctLinha '[====  45.2% ]'), (Get-KPctLinha '12 MB / 48 MB'), (Get-KPctLinha 'nada'))
+    if ($l[0] -ne 45 -or $l[1] -ne 45.2 -or $l[2] -ne 25 -or $l[3] -ne -1) { throw "linhas: $($l -join ', ')" }
+    "aninhado $g%"
+}
+Test-Passo 'Linha do winget/choco e tabela do winget' {
+    $a = @(ConvertFrom-KLinhaPacote 'winget install --id=Obsidian.Obsidian -e --source winget')
+    $b = @(ConvertFrom-KLinhaPacote 'choco install vlc 7zip -y')
+    $c = @(ConvertFrom-KLinhaPacote 'winget install 9NBLGGH4NNS1')
+    if ($a[0].Id -ne 'Obsidian.Obsidian' -or $a[0].Fonte -ne 'winget') { throw "winget: $($a | ConvertTo-Json -Compress)" }
+    if ($b.Count -ne 2 -or $b[1].Id -ne '7zip' -or $b[0].Fonte -ne 'choco') { throw "choco: $($b | ConvertTo-Json -Compress)" }
+    if ($c[0].Fonte -ne 'msstore') { throw 'Store não reconhecida' }
+    $t = @('Nome            ID               Versão   Disponível Origem', '-----------------------------------------------------------', 'Programa Um     Fab.Um           1.0      1.1        winget', 'Outro Programa  Fab.Outro        2.3.4    2.4        winget', '2 atualizações disponíveis.')
+    $r = @(ConvertFrom-KTabelaWinget $t 'Nome', 'Id', 'Versao', 'Disponivel', 'Fonte')
+    if ($r.Count -ne 2 -or $r[1].Id -ne 'Fab.Outro' -or $r[1].Disponivel -ne '2.4') { throw "tabela: $($r | ConvertTo-Json -Compress)" }
+    'ok'
+}
+Test-Passo 'Download com progresso' {
+    $d = Get-KDownload 'https://www.google.com/s2/favicons?domain=videolan.org&sz=64' (Join-Path $Saida 'teste-download.png')
+    if ((Get-Item $d).Length -lt 100) { throw 'arquivo vazio' }
+    "$((Get-Item $d).Length) bytes"
 }
 
 $achados = $null
@@ -73,6 +100,7 @@ Test-Passo 'Diagnóstico de bateria/energia' {
 Test-Passo 'Situação dos programas' {
     $s = @(Get-KSituacaoProgramas)
     if ($s.Count -ne @(Get-KProgramas).Count) { throw 'contagem não bate' }
+    if (@($s | Where-Object { -not $_.PSObject.Properties['Oculto'] })) { throw 'falta o campo Oculto' }
     $dup = @(Get-KProgramas | Group-Object Id | Where-Object Count -gt 1)
     if ($dup) { throw "Id repetido: $($dup.Name -join ', ')" }
     "$(@($s | Where-Object Instalado).Count) instalado(s) de $($s.Count)"

@@ -1,0 +1,173 @@
+﻿# ============================================================
+#  Peças da GUI montadas por código: linhas de lista com
+#  interruptor, pílulas, ícones de programa, seções com cartão.
+#  Cores sempre pelo nome do tema (Set-KCor), nunca fixas.
+# ============================================================
+
+# Linha de lista com interruptor (ícone opcional + título + descrição + etiquetas), separada por linha fina
+function New-KLinhaInterruptor {
+    param([string]$Titulo, [string]$Descricao, $Tag, [bool]$Ligado, [string]$Etiqueta, [string]$CorEtiqueta = 'Neutro', [bool]$Primeira,
+          [string]$Etiqueta2, [string]$CorEtiqueta2 = 'Neutro', [string]$TextoLigar, [string]$TextoDesligar,
+          [string]$Icone, [string]$Letra, [string]$Etiqueta3, [string]$CorEtiqueta3 = 'Neutro')
+    $cb = New-Object Windows.Controls.CheckBox
+    $cb.Style = $script:KUi.Janela.FindResource('LinhaLista')
+    $cb.Tag = $Tag
+    $cb.IsChecked = $Ligado
+    $sp = New-Object Windows.Controls.StackPanel
+    $sp.VerticalAlignment = 'Center'
+    $l1 = New-Object Windows.Controls.WrapPanel   # etiqueta desce pra linha de baixo se não couber
+    $t1 = New-Object Windows.Controls.TextBlock
+    $t1.Text = $Titulo; $t1.FontWeight = 'SemiBold'; $t1.TextWrapping = 'Wrap'; $t1.Margin = '0,0,8,2'
+    [void]$l1.Children.Add($t1)
+    foreach ($par in @(@($Etiqueta, $CorEtiqueta), @($Etiqueta2, $CorEtiqueta2), @($Etiqueta3, $CorEtiqueta3))) {
+        if ($par[0]) { [void]$l1.Children.Add((New-KPilula $par[0] $par[1])) }
+    }
+    # Pílula "Vai instalar / Vai desfazer" quando o interruptor sai do estado em que estava
+    if ($TextoLigar -or $TextoDesligar) {
+        $pend = New-KPilula ' ' 'Marca'
+        $pend.Visibility = 'Collapsed'
+        [void]$l1.Children.Add($pend)
+        $cb.DataContext = @{ Pilula = $pend; Inicial = $Ligado; Ligar = $TextoLigar; Desligar = $TextoDesligar }
+        $cb.Add_Checked({ Update-KPendente $args[0] })
+        $cb.Add_Unchecked({ Update-KPendente $args[0] })
+    }
+    [void]$sp.Children.Add($l1)
+    if ($Descricao) {
+        $t2 = New-Object Windows.Controls.TextBlock
+        $t2.Text = $Descricao; $t2.TextWrapping = 'Wrap'; $t2.FontSize = 13; $t2.Margin = '0,3,0,0'
+        Set-KCor $t2 Foreground 'Texto2'
+        [void]$sp.Children.Add($t2)
+    }
+    $ic = $null
+    if ($Icone -or $Letra) {
+        $dp = New-Object Windows.Controls.DockPanel
+        $ic = New-KIconeLista $Icone $Letra
+        $ic.Margin = '0,0,14,0'
+        [Windows.Controls.DockPanel]::SetDock($ic, 'Left')
+        [void]$dp.Children.Add($ic)
+        [void]$dp.Children.Add($sp)
+        $cb.Content = $dp
+    } else { $cb.Content = $sp }
+
+    $linha = New-Object Windows.Controls.Border
+    if (-not $Primeira) { Set-KCor $linha BorderBrush 'Linha'; $linha.BorderThickness = '0,1,0,0' }
+    $linha.Child = $cb
+    @{ Linha = $linha; Interruptor = $cb; Icone = $ic }
+}
+
+function New-KPilula([string]$Texto, [string]$Cor = 'Neutro') {
+    $bd = New-Object Windows.Controls.Border
+    $bd.CornerRadius = 10; $bd.Padding = '8,1'; $bd.Margin = '0,0,6,2'; $bd.VerticalAlignment = 'Center'
+    Set-KCor $bd Background "Pil$Cor"
+    $te = New-Object Windows.Controls.TextBlock
+    $te.Text = $Texto; $te.FontSize = 12; $te.FontWeight = 'SemiBold'
+    Set-KCor $te Foreground "Pil${Cor}Txt"
+    $bd.Child = $te
+    $bd
+}
+
+function Update-KPendente($Cb) {
+    $d = $Cb.DataContext
+    if ($d -isnot [hashtable] -or -not $d.Pilula) { return }
+    $lig = [bool]$Cb.IsChecked
+    $txt = if ($lig) { $d.Ligar } else { $d.Desligar }
+    $d.Pilula.Visibility = if ($lig -ne $d.Inicial -and $txt) { 'Visible' } else { 'Collapsed' }
+    if ($txt) { $d.Pilula.Child.Text = $txt }
+}
+
+# Ícone de programa: a imagem por cima da inicial (a inicial só aparece sem imagem)
+function New-KIconeLista([string]$Caminho, [string]$Letra, [int]$Tam = 32) {
+    $g = New-Object Windows.Controls.Grid
+    $g.Width = $Tam; $g.Height = $Tam; $g.VerticalAlignment = 'Center'
+    $bd = New-Object Windows.Controls.Border
+    $bd.CornerRadius = [math]::Round($Tam * 0.28)
+    Set-KCor $bd Background 'PilNeutro'
+    $tx = New-Object Windows.Controls.TextBlock
+    $tx.Text = if ($Letra) { $Letra } else { '?' }
+    $tx.FontWeight = 'SemiBold'; $tx.FontSize = [math]::Round($Tam * 0.45); $tx.HorizontalAlignment = 'Center'; $tx.VerticalAlignment = 'Center'
+    Set-KCor $tx Foreground 'PilNeutroTxt'
+    $bd.Child = $tx
+    $im = New-Object Windows.Controls.Image
+    $im.Width = $Tam - 4; $im.Height = $Tam - 4
+    [Windows.Media.RenderOptions]::SetBitmapScalingMode($im, 'HighQuality')
+    [void]$g.Children.Add($bd); [void]$g.Children.Add($im)
+    Set-KImagemIcone $g $Caminho
+    $g
+}
+
+# PNG do cache de ícones já lido e congelado (um por caminho; o arquivo fica livre)
+function Get-KImagem([string]$Caminho) {
+    if (-not $Caminho) { return $null }
+    if (-not $script:KImagens) { $script:KImagens = @{} }
+    if ($script:KImagens.ContainsKey($Caminho)) { return $script:KImagens[$Caminho] }
+    $bi = $null
+    if (Test-Path -LiteralPath $Caminho) {
+        try {
+            $bi = New-Object Windows.Media.Imaging.BitmapImage
+            $bi.BeginInit()
+            $bi.UriSource = New-Object Uri $Caminho
+            $bi.CacheOption = 'OnLoad'          # lê e solta o arquivo
+            $bi.DecodePixelWidth = 64
+            $bi.EndInit(); $bi.Freeze()
+        } catch { $bi = $null }
+    }
+    $script:KImagens[$Caminho] = $bi
+    $bi
+}
+
+function Set-KImagemIcone($Grid, [string]$Caminho) {
+    if (-not $Grid) { return }
+    $bd = $Grid.Children[0]; $im = $Grid.Children[1]
+    $bi = Get-KImagem $Caminho
+    if ($bi) { $im.Source = $bi }
+    $bd.Visibility = if ($bi) { 'Collapsed' } else { 'Visible' }
+}
+
+# Linha simples (sem interruptor) com destaque no hover
+function New-KLinhaSimples($Conteudo, [bool]$Primeira) {
+    $dentro = New-Object Windows.Controls.Border
+    $dentro.CornerRadius = 14; $dentro.Padding = '10,10'; $dentro.Margin = '-10,2'
+    $dentro.Background = [Windows.Media.Brushes]::Transparent
+    $dentro.Child = $Conteudo
+    $dentro.Add_MouseEnter({ Set-KCor $args[0] Background 'Hover' })
+    $dentro.Add_MouseLeave({ $args[0].Background = [Windows.Media.Brushes]::Transparent })
+    $linha = New-Object Windows.Controls.Border
+    if (-not $Primeira) { Set-KCor $linha BorderBrush 'Linha'; $linha.BorderThickness = '0,1,0,0' }
+    $linha.Child = $dentro
+    $linha
+}
+
+# Título de seção + cartão (devolve o StackPanel de dentro do cartão)
+function Add-KSecaoCartao($Painel, [string]$Titulo, [string]$Padding = '16,4') {
+    $t = New-Object Windows.Controls.TextBlock
+    $t.Text = $Titulo.ToUpper(); $t.Style = $script:KUi.Janela.FindResource('Secao')
+    [void]$Painel.Children.Add($t)
+    $c = New-Object Windows.Controls.Border
+    $c.Style = $script:KUi.Janela.FindResource('Cartao'); $c.Padding = $Padding; $c.Margin = '0,0,0,18'
+    $sp = New-Object Windows.Controls.StackPanel
+    $c.Child = $sp
+    [void]$Painel.Children.Add($c)
+    @{ Titulo = $t; Cartao = $c; Painel = $sp }
+}
+
+function Set-KContagem {
+    param($Achados, [string]$Prefixo = 'TxtNum')
+    $u = $script:KUi
+    $u["${Prefixo}Crit"].Text = @($Achados | Where-Object Status -eq 'Critico').Count
+    $u["${Prefixo}Aten"].Text = @($Achados | Where-Object Status -eq 'Atencao').Count
+    $u["${Prefixo}Ok"].Text   = @($Achados | Where-Object Status -eq 'OK').Count
+}
+
+# Pergunta com Sim/Não (ou Sim/Não/Cancelar); devolve 'Yes', 'No' ou 'Cancel'
+function Confirm-KGui([string]$Mensagem, [string]$Titulo = 'K-Bench', [string]$Botoes = 'YesNo', [string]$Icone = 'Question') {
+    "$([Windows.MessageBox]::Show($script:KUi.Janela, $Mensagem, $Titulo, $Botoes, $Icone))"
+}
+
+# "- A\n- B\n- e mais 3"
+function Format-KListaCurta([string[]]$Itens, [int]$Max = 15) {
+    $s = "- $(($Itens | Select-Object -First $Max) -join "`n- ")"
+    if ($Itens.Count -gt $Max) { $s += "`n- e mais $($Itens.Count - $Max)" }
+    $s
+}
+
+function Set-KStatus([string]$Texto) { $script:KUi.TxtStatus.Text = $Texto }

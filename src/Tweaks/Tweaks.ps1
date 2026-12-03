@@ -97,10 +97,9 @@ function Test-KAcaoTweak {
             return ($s.Start -eq (Get-KCodigoInicio $A.V))
         }
         'task' {
-            $nome = Split-Path $A.N -Leaf; $cam = ($A.N.Substring(0, $A.N.Length - $nome.Length))
-            $t = Get-ScheduledTask -TaskPath $cam -TaskName $nome -ErrorAction SilentlyContinue
+            $t = Get-KTarefaAgendada $A.N $Cache
             if (-not $t) { return $null }
-            return ("$($t.State)" -eq 'Disabled')
+            return (-not $t.Enabled)
         }
         'appx' {
             $tem = @($Cache.Appx | Where-Object { $_.Name -like $A.N }).Count + @($Cache.Prov | Where-Object { $_.DisplayName -like $A.N }).Count
@@ -114,6 +113,15 @@ function Test-KAcaoTweak {
         }
         'script' { return [bool](& ([scriptblock]::Create($A.Teste))) }
     }
+}
+
+# Tarefa agendada pelo COM do Agendador: o Get-ScheduledTask leva ~1 s por tarefa
+function Get-KTarefaAgendada([string]$N, $Cache) {
+    try {
+        if ($Cache -and $Cache.Agendador) { $s = $Cache.Agendador }
+        else { $s = New-Object -ComObject Schedule.Service; $s.Connect(); if ($Cache) { $Cache.Agendador = $s } }
+        $s.GetFolder('\').GetTask($N)
+    } catch { $null }
 }
 
 function New-KCacheTweaks {
@@ -271,9 +279,11 @@ function Invoke-KTweaks {
         $hive = Mount-KHivePadrao
         if (-not $hive) { Write-KLog 'Não deu pra abrir o usuário padrão: os ajustes valem só pra esta conta' Aviso }
     }
+    Start-KEtapas (@($Desfazer).Count + @($Aplicar).Count) 'Ajustes'
     try {
         foreach ($id in $Desfazer) {
             $t = $catalogo | Where-Object Id -eq $id
+            Step-KEtapa "desfazendo $($t.Nome)"
             if (-not $estado.ContainsKey($id)) { Write-KLog "$($t.Nome): não foi aplicado pelo K-Bench" Aviso; continue }
             if (@($estado[$id].Acoes | ForEach-Object { $_.Valores } | Where-Object { $_.K -like '*KBench_Padrao*' })) { if (-not $hive) { $hive = Mount-KHivePadrao } }
             try {
@@ -286,6 +296,7 @@ function Invoke-KTweaks {
         $cache = if ($Aplicar) { New-KCacheTweaks }
         foreach ($id in $Aplicar) {
             $t = $catalogo | Where-Object Id -eq $id
+            Step-KEtapa $(if ($t) { $t.Nome } else { $id })
             if (-not $t) { Write-KLog "Ajuste desconhecido: $id" Erro; continue }
             if ($t.MinBuild -and $build -lt $t.MinBuild) { Write-KLog "$($t.Nome): não se aplica a este Windows" Info; continue }
             $antes = New-Object System.Collections.Generic.List[object]
@@ -309,6 +320,7 @@ function Invoke-KTweaks {
             if ($t.Explorer) { $explorer = $true }
         }
     } finally {
+        Stop-KEtapas
         Save-KEstadoTweaks $estado
         if ($hive) { Dismount-KHivePadrao }
     }

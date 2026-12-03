@@ -122,27 +122,40 @@ function Invoke-KPerfil {
     Write-KLog "Perfil $($p.Nome)" Titulo
     Write-KLog (Get-KResumoPerfil $p) Detalhe
     $inicio = Get-Date
+    $imp = $p.Impressoras
+    $vai = @{
+        Tweaks      = $Modulos -contains 'Tweaks' -and @($p.Tweaks).Count
+        Drivers     = $Modulos -contains 'Drivers' -and $p.AtualizarDrivers
+        Programas   = $Modulos -contains 'Programas' -and @($p.Programas).Count
+        Impressoras = $Modulos -contains 'Impressoras' -and (@($imp.Drivers).Count -or @($imp.Lembradas).Count)
+        Manutencao  = $Modulos -contains 'Manutencao' -and $p.Manutencao -in 'Rapida', 'Completa'
+    }
+    Start-KEtapas (1 + @($vai.Values | Where-Object { $_ }).Count) "Perfil $($p.Nome)"
+    Step-KEtapa 'ponto de restauração'
     New-KPontoRestauracao "K-Bench - perfil $($p.Nome)" | Out-Null
 
-    if ($Modulos -contains 'Tweaks' -and @($p.Tweaks).Count) {
+    if ($vai.Tweaks) {
+        Step-KEtapa 'ajustes'
         Write-KLog 'Ajustes' Titulo
         $pend = @(Get-KSituacaoTweaks | Where-Object { $_.Pendente -and $_.Id -in $p.Tweaks } | ForEach-Object Id)
         if ($pend) { Invoke-KTweaks -Aplicar $pend -TodosUsuarios ([bool]$p.ContasNovas) } else { Write-KLog 'Todos os ajustes do perfil já estão aplicados' OK }
     }
-    if ($Modulos -contains 'Drivers' -and $p.AtualizarDrivers) {
+    if ($vai.Drivers) {
+        Step-KEtapa 'drivers'
         Write-KLog 'Drivers' Titulo
         $up = @(Get-KSituacaoDrivers -Online | Where-Object Situacao -eq 'Atualização')
         if ($up) { Install-KAtualizacoesDrivers $up } else { Write-KLog 'Drivers em dia (Windows Update e NVIDIA)' OK }
         $sem = @(Get-KDispositivos | Where-Object Problema -eq 28)
         if ($sem) { Write-KLog "Ainda sem driver: $(($sem | ForEach-Object Nome) -join ', '). Veja a página Drivers (fabricante do PC)." Aviso }
     }
-    if ($Modulos -contains 'Programas' -and @($p.Programas).Count) {
+    if ($vai.Programas) {
+        Step-KEtapa 'pacotes'
         Write-KLog 'Programas' Titulo
         $falta = @(Get-KSituacaoProgramas | Where-Object { -not $_.Instalado -and $_.Id -in $p.Programas } | ForEach-Object Id)
         if ($falta) { Invoke-KProgramas -Instalar $falta } else { Write-KLog 'Todos os programas do perfil já estão instalados' OK }
     }
-    $imp = $p.Impressoras
-    if ($Modulos -contains 'Impressoras' -and (@($imp.Drivers).Count -or @($imp.Lembradas).Count)) {
+    if ($vai.Impressoras) {
+        Step-KEtapa 'impressoras'
         Write-KLog 'Impressoras' Titulo
         foreach ($id in $imp.Drivers) {
             $m = Get-KModelosImpressora | Where-Object Id -eq $id
@@ -161,9 +174,11 @@ function Invoke-KPerfil {
             if ($novas) { Write-KLog "Também na rede (não estão no perfil): $(($novas | ForEach-Object { "$($_.Modelo) $($_.Host)" }) -join '; '). Adicione pela aba Impressoras." Info }
         }
     }
-    if ($Modulos -contains 'Manutencao' -and $p.Manutencao -in 'Rapida', 'Completa') {
+    if ($vai.Manutencao) {
+        Step-KEtapa 'manutenção'
         Invoke-KManutencao -Modo $p.Manutencao
     }
+    Stop-KEtapas
     $min = [int]((Get-Date) - $inicio).TotalMinutes
     Write-KLog "Perfil $($p.Nome) aplicado em $min min" OK
     if (Test-KReinicioPendente) { Write-KLog 'Reinicie o PC pra concluir.' Aviso }

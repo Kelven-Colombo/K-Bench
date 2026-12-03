@@ -4,7 +4,7 @@
 
 if (-not $global:KB) {
     $global:KB = [hashtable]::Synchronized(@{
-        Versao     = '1.1.0'
+        Versao     = '1.2.0'
         Raiz       = Join-Path $env:ProgramData 'K-Bench'
         LogFile    = $null
         LogSink    = $null      # ConcurrentQueue quando a GUI está ativa
@@ -48,16 +48,6 @@ function Write-KLog {
     }
 }
 
-# Progresso (barra do DISM, % do SFC...): vai pra barra de status, não pro arquivo
-function Write-KProgresso {
-    param([string]$Atividade, [string]$Texto)
-    if ($KB.LogSink) {
-        $KB.LogSink.Enqueue([pscustomobject]@{ Tipo = 'Progresso'; Nivel = 'Info'; Texto = "$Atividade  $Texto" })
-    } else {
-        Write-Progress -Activity $Atividade -Status $Texto
-    }
-}
-
 # ── Ambiente ───────────────────────────────────────────────────
 function Test-KAdmin {
     ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
@@ -94,7 +84,8 @@ function Get-KEspacoLivreGB {
 }
 
 # ── Comandos nativos (DISM, SFC, netsh...) ─────────────────────
-# Captura a saída linha a linha pro log; linhas de progresso (xx%) vão só pra barra de status.
+# Captura a saída linha a linha pro log; linhas de progresso (xx%) vão só pra barra de progresso
+# (Progresso.ps1), com o número. Mostrar o console não deixaria nada mais rápido: a saída já aparece no log.
 function Invoke-KNativo {
     param(
         [Parameter(Mandatory)][string]$Arquivo,
@@ -121,11 +112,11 @@ function Invoke-KNativo {
     $limite = if ($TimeoutMin -gt 0) { (Get-Date).AddMinutes($TimeoutMin) } else { [datetime]::MaxValue }
 
     while ($null -ne ($l = $p.StandardOutput.ReadLine())) {
-        $l = $l.Replace([string][char]0, '').TrimEnd()
+        $l = ($l.Replace([string][char]0, '') -replace '\x1b\[[0-9;?]*[ -/]*[@-~]', '').TrimEnd()   # sem códigos de cor do terminal
         if (-not $l.Trim()) { continue }
         # barra do winget (█▒, "2 MB / 10 MB", girador -\|/) também é progresso
-        if ($l.Length -lt 90 -and ($l -match '\d{1,3}([.,]\d+)?\s?%' -or $l -match '[█▒]|\d\s?[KMG]B\s/\s' -or $l -match '^\s*[-\\|/]\s*$')) {
-            Write-KProgresso $nome $l.Trim()
+        if ($l.Length -lt 90 -and ($l -match '\d{1,3}([.,]\d+)?\s?%' -or $l -match '[█▒]|\d\s?[KMG]i?B\s/\s' -or $l -match '^\s*[-\\|/]\s*$')) {
+            Write-KProgresso $nome $(if ($l -match '[█▒]') { ($l -replace '[█▒]+', '').Trim() } else { $l.Trim() }) (Get-KPctLinha $l)
             continue
         }
         $saida.Add($l)
@@ -148,8 +139,38 @@ function Get-KDownload {
     param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$Destino, [switch]$Assinatura)
     New-Item -ItemType Directory -Path (Split-Path $Destino) -Force | Out-Null
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $ProgressPreference = 'SilentlyContinue'   # a barra do Invoke-WebRequest deixa o download 10x mais lento no PS 5.1
-    Invoke-WebRequest -Uri $Url -OutFile $Destino -UseBasicParsing -ErrorAction Stop
+    # Cópia em blocos (e não Invoke-WebRequest): mostra MB baixados / total na barra e é bem mais rápido no PS 5.1
+    $nome = Split-Path $Destino -Leaf
+    $resp = $null; $entrada = $null; $saida = $null
+    try {
+        $req = [Net.HttpWebRequest]::Create($Url)
+        $req.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) K-Bench'
+        $req.AutomaticDecompression = 'GZip, Deflate'
+        $resp = $req.GetResponse()
+        $total = $resp.ContentLength
+        $entrada = $resp.GetResponseStream()
+        $saida = [IO.File]::Create($Destino)
+        $buf = New-Object byte[] 262144
+        $lido = 0L
+        $relogio = [Diagnostics.Stopwatch]::StartNew()
+        while (($n = $entrada.Read($buf, 0, $buf.Length)) -gt 0) {
+            $saida.Write($buf, 0, $n)
+            $lido += $n
+            if ($relogio.ElapsedMilliseconds -ge 400) {
+                $relogio.Restart()
+                if ($total -gt 0) { Write-KProgresso 'Baixando' "$nome  $([math]::Round($lido / 1MB)) MB de $([math]::Round($total / 1MB)) MB" ($lido * 100.0 / $total) }
+                else { Write-KProgresso 'Baixando' "$nome  $([math]::Round($lido / 1MB)) MB" }
+            }
+        }
+    } catch {
+        if ($saida) { $saida.Dispose(); $saida = $null }
+        Remove-Item -LiteralPath $Destino -Force -ErrorAction SilentlyContinue
+        throw
+    } finally {
+        if ($saida) { $saida.Dispose() }
+        if ($entrada) { $entrada.Dispose() }
+        if ($resp) { $resp.Dispose() }
+    }
     if ($Assinatura) {
         $s = Get-AuthenticodeSignature -LiteralPath $Destino
         if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {

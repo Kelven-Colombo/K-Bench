@@ -9,7 +9,7 @@ $raiz = Split-Path $PSScriptRoot
 foreach ($a in Get-ChildItem (Join-Path $raiz 'src') -Recurse -Filter *.ps1 | Sort-Object FullName) { . $a.FullName }
 $KXaml = Get-Content (Join-Path $raiz 'gui\MainWindow.xaml') -Raw -Encoding UTF8
 New-Item -ItemType Directory -Path $Saida -Force | Out-Null
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 
 function Invoke-KPump {
     $f = New-Object Windows.Threading.DispatcherFrame
@@ -17,7 +17,7 @@ function Invoke-KPump {
     [Windows.Threading.Dispatcher]::PushFrame($f)
 }
 
-# Dados
+# Dados (lidos antes, como as cargas em segundo plano fariam)
 $diag = $null; $bat = $null; $corr = $null
 if (-not $SemDados) {
     $diag = Get-KDiagnostico 6>$null
@@ -25,43 +25,41 @@ if (-not $SemDados) {
     $corr = @(Get-KSituacaoCorrecoes)
     $tw = @(Get-KSituacaoTweaks)
     $pr = @(Get-KSituacaoProgramas)
-    $script:KApps = @(Get-KAppsInstalados)
+    Save-KIconesSites @(Get-KProgramas | ForEach-Object { Get-KDominio $_.Site })
+    $apps = @(Get-KAppsInstalados); Add-KIconesApps $apps
+    $atu = @(Get-KAtualizacoesWinget)
 }
 
-# Monta a janela como a GUI faz (sem ShowDialog)
+# Monta a janela pelo mesmo caminho da GUI (sem ShowDialog e sem as cargas em segundo plano)
 $KB.LogSink = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
-[xml]$xml = $KXaml
-$janela = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xml))
-$script:KUi = @{ Janela = $janela }
-foreach ($n in $xml.SelectNodes('//*[@Name]')) { $script:KUi[$n.GetAttribute('Name')] = $janela.FindName($n.GetAttribute('Name')) }
+$janela = New-KJanela
+# A navegação dispararia as leituras em segundo plano (e o processo não terminaria até o winget acabar)
+function Start-KSegundoPlano { }
 $ui = $script:KUi
 Set-KTema $janela $Tema
-$win = Get-KWindows
-$ui.TxtMaquina.Text = "$env:COMPUTERNAME`n$($win.Nome) $($win.Versao)"
 $ui.TxtVersao.Text = "K-Bench $($KB.Versao)"
 
-$p = $true
-foreach ($e in Get-KEtapasManutencao) { $l = New-KLinhaInterruptor $e.Nome $e.Descricao $e $e.Rapida -Primeira $p; $p = $false; [void]$ui.PnlEtapas.Children.Add($l.Linha) }
-$p = $true
-foreach ($r in Get-KReparos) { $l = New-KLinhaInterruptor $r.Nome $r.Descricao $r.Id $false $(if ($r.Reinicio) { 'Reinício' }) 'Atencao' $p; $p = $false; [void]$ui.PnlReparos.Children.Add($l.Linha) }
 $ordem = @{ Critico = 0; Atencao = 1; Info = 2; OK = 3 }
 if ($diag) { $ui.DgAchados.ItemsSource = @($diag | Sort-Object { $ordem[$_.Status] }); Set-KContagem $diag }
 if ($bat)  { $ui.DgBateria.ItemsSource = @($bat | Sort-Object { $ordem[$_.Status] }) }
 if ($corr) { Update-KListaEnergia $corr }
-if ($tw) { Update-KListaTweaks $tw }
-if ($script:KApps) { Set-KFiltroApps }
-if (-not $SemDados) { Update-KListaPerfis 'mc'; Update-KListaImpressorasInstaladas; Update-KCartaoFabricante; $script:KDrivers = @(Get-KSituacaoDrivers -Todos -Online:$DriversOnline); $script:KDrvOnline = [bool]$DriversOnline; Show-KDrivers }
-if ($pr) { Update-KListaProgramas $pr; $script:KInterruptoresProgramas | Where-Object IsEnabled | Select-Object -First 3 | ForEach-Object { $_.IsChecked = $true } }
+if ($tw) { $script:KTweaksCarregados = $true; Update-KListaTweaks $tw }
+if ($apps) { $script:KApps = $apps; $script:KAtualizacoes = $atu; Update-KListaApps }
+if ($pr) { Update-KListaPacotes $pr; $script:KLinhasPacotes | Where-Object { $_.Interruptor.IsEnabled } | Select-Object -First 3 | ForEach-Object { $_.Interruptor.IsChecked = $true } }
+if (-not $SemDados) { Update-KListaPerfis 'mc'; Update-KCartaoFabricante; $script:KDrivers = @(Get-KSituacaoDrivers -Todos -Online:$DriversOnline); $script:KDrvOnline = [bool]$DriversOnline; Show-KDrivers }
+$script:KAcerLido = $true
 $ui.TxtLog.Text = "  K-Bench $($KB.Versao) | prévia`r`n`r`n===[ Diagnóstico ]===`r`n  [OK] Exemplo de linha de log`r`n  [!]  Exemplo de aviso"
+# Barra de progresso com número, como no meio de uma tarefa
+$ui.PbOcupado.Visibility = 'Visible'; $script:KPctMax = 0; Set-KBarraProgresso 37.5
+$ui.TxtStatus.Text = 'Instalando: Google Chrome (2 de 4)  ·  Baixando  45 MB de 120 MB'
 
 $janela.WindowStartupLocation = 'Manual'; $janela.Left = -5000; $janela.Top = 0
 $janela.ShowInTaskbar = $false; $janela.ShowActivated = $false
 $janela.Show()
 # o fundo entra antes do primeiro quadro: sem isso a luz de fundo e o texto saem errados no PNG
 $janela.Content.Background = $janela.FindResource('Fundo'); $janela.UpdateLayout(); Invoke-KPump
-foreach ($pg in 'Diagnostico', 'Manutencao', 'Reparos', 'Tweaks', 'Programas', 'Desinstalar', 'Drivers', 'Impressoras', 'Perfis', 'Bateria') {
-    $ui["Nav$pg"].IsChecked = $true
-    foreach ($q in 'PgDiagnostico', 'PgManutencao', 'PgReparos', 'PgTweaks', 'PgProgramas', 'PgDesinstalar', 'PgDrivers', 'PgImpressoras', 'PgPerfis', 'PgBateria') { $ui[$q].Visibility = if ($q -eq "Pg$pg") { 'Visible' } else { 'Collapsed' } }
+foreach ($pg in 'Diagnostico', 'Manutencao', 'Reparos', 'Tweaks', 'Programas', 'Pacotes', 'Drivers', 'Impressoras', 'Perfis', 'Bateria') {
+    $ui["Nav$pg"].IsChecked = $true   # a navegação da própria janela troca a página
     $janela.UpdateLayout(); Invoke-KPump; Invoke-KPump
     $c = $janela.Content
     $c.Background = $janela.FindResource('Fundo')   # sem isso o texto sobre área transparente sai apagado no PNG

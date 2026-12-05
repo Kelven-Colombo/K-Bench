@@ -23,6 +23,7 @@ function Update-KListaImpressorasInstaladas {
         [void]$l1.Children.Add($nome); [void]$l1.Children.Add($caixa)
         if ($i.Padrao) { [void]$l1.Children.Add((New-KPilula 'Padrão' 'Ok')) }
         if ($i.Atualizacao) { [void]$l1.Children.Add((New-KPilula "Driver novo: $($i.VersaoNova)" 'Atencao')) }
+        if ($i.Generico) { $pg = New-KPilula 'Driver genérico' 'Atencao'; $pg.ToolTip = $(if ($i.Oficial) { "Imprime, mas sem nível de tinta nem scanner. Use ""Driver oficial"" pra trocar pelo $($i.Oficial)." } else { 'Imprime, mas sem nível de tinta nem scanner. O modelo ainda não está no catálogo do K-Bench.' }); [void]$l1.Children.Add($pg) }
         [void]$l1.Children.Add((New-KPilula $i.Tipo 'Neutro'))
         $onde = switch ($i.Tipo) {
             'WSD'      { 'achada pelo Windows (WSD)' }
@@ -41,15 +42,14 @@ function Update-KListaImpressorasInstaladas {
         $acoes.Orientation = 'Horizontal'; $acoes.VerticalAlignment = 'Center'; $acoes.Margin = '12,0,0,0'
         [Windows.Controls.Grid]::SetColumn($acoes, 1)
         $d = @{ Imp = $i; Nome = $nome; Caixa = $caixa }
-        $oficial = Get-KModeloPorNome $i.Nome
         $botoes = @()
         $botoes += , @('Renomear', 'Muda o nome que aparece na lista de impressoras', { Invoke-KRenomearLinha $args[0].Tag })
-        $botoes += , @('Teste', 'Imprime a página de teste do Windows', { $n = $args[0].Tag.Imp.Nome; Start-KTarefaGui 'Página de teste' -Parametros @{ Nome = $n } -Script { param($Nome) Send-KPaginaTeste $Nome } })
+        $botoes += , @('Teste', 'Imprime a página de teste do Windows', { $n = $args[0].Tag.Imp.Nome; Start-KTarefaGui 'Página de teste' -Fila Impressoras -Parametros @{ Nome = $n } -Script { param($Nome) Send-KPaginaTeste $Nome } })
         if (-not $i.Padrao) { $botoes += , @('Tornar padrão', 'Vira a impressora padrão deste usuário', { Set-KImpressoraPadrao $args[0].Tag.Imp.Nome | Out-Null; Update-KListaImpressorasInstaladas }) }
         if ($i.Atualizacao) {
             $botoes += , @('Atualizar driver', "Baixa o driver $($i.VersaoNova) do site do fabricante", { Start-KDriverLinha $args[0].Tag.Imp $args[0].Tag.Imp.Driver $true })
-        } elseif ($oficial -and $i.Driver -ne $oficial.Modelo) {
-            $botoes += , @('Driver oficial', "Troca o driver ($($i.Driver)) pelo oficial $($oficial.Modelo)", { Start-KDriverLinha $args[0].Tag.Imp (Get-KModeloPorNome $args[0].Tag.Imp.Nome).Modelo $false })
+        } elseif ($i.Oficial) {
+            $botoes += , @('Driver oficial', "Troca o driver ($($i.Driver)) pelo oficial $($i.Oficial), baixado do site do fabricante", { Start-KDriverLinha $args[0].Tag.Imp $args[0].Tag.Imp.Oficial $false })
         }
         $botoes += , @('Remover', 'Remove a impressora (e, se quiser, o driver)', { Remove-KImpressoraLinha $args[0].Tag.Imp })
         foreach ($b in $botoes) {
@@ -89,7 +89,7 @@ function Invoke-KRenomearLinha($d) {
 }
 
 function Start-KDriverLinha($Imp, [string]$Modelo, [bool]$Forcar) {
-    Start-KTarefaGui "Driver de $($Imp.Nome)" -Parametros @{ Nome = $Imp.Nome; Modelo = $Modelo; Forcar = $Forcar } -Script {
+    Start-KTarefaGui "Driver de $($Imp.Nome)" -Fila Impressoras -Parametros @{ Nome = $Imp.Nome; Modelo = $Modelo; Forcar = $Forcar } -Script {
         param($Nome, $Modelo, $Forcar)
         Write-KLog "Driver: $Nome" Titulo
         Set-KDriverImpressora -Nome $Nome -Modelo $Modelo -Forcar:$Forcar | Out-Null
@@ -102,7 +102,7 @@ function Remove-KImpressoraLinha($Imp) {
     $msg = "Remover $($Imp.Nome)?`n`nSim  =  remove a impressora e o driver ($obsDriver)`nNão  =  remove só a impressora (o driver fica, pra adicionar de novo rapidinho)`nCancelar  =  não mexe em nada"
     $r = Confirm-KGui $msg 'Remover impressora' 'YesNoCancel'
     if ($r -eq 'Cancel') { return }
-    Start-KTarefaGui "Removendo $($Imp.Nome)" -Parametros @{ Nome = $Imp.Nome; Driver = ($r -eq 'Yes') } -Script {
+    Start-KTarefaGui "Removendo $($Imp.Nome)" -Fila Impressoras -Parametros @{ Nome = $Imp.Nome; Driver = ($r -eq 'Yes') } -Script {
         param($Nome, $Driver)
         Remove-KImpressora -Nome $Nome -Driver:$Driver
     } -AoConcluir { Update-KListaImpressorasInstaladas }
@@ -118,7 +118,16 @@ function New-KLinhaImpressora($Imp, [bool]$Primeira) {
     $tb = New-Object Windows.Controls.TextBox
     $tb.Text = $Imp.Nome; $tb.MinWidth = 260; $tb.HorizontalAlignment = 'Left'; $tb.Margin = '0,0,0,4'
     $tb.ToolTip = 'Nome que vai aparecer na lista de impressoras'
-    [void]$sp.Children.Add($tb)
+    $l1 = New-Object Windows.Controls.WrapPanel
+    $tb.Margin = '0,0,8,4'
+    [void]$l1.Children.Add($tb)
+    if ($Imp.Driver -in 'Genérico (IPP)', 'Sem driver') {
+        $pg = New-KPilula $(if ($Imp.Driver -eq 'Sem driver') { 'Sem driver' } else { 'Driver genérico' }) 'Atencao'
+        $pg.ToolTip = 'Este modelo ainda não está no catálogo do K-Bench: imprime pelo driver genérico do Windows, sem nível de tinta nem scanner.'
+        $pg.VerticalAlignment = 'Center'
+        [void]$l1.Children.Add($pg)
+    }
+    [void]$sp.Children.Add($l1)
     $t2 = New-Object Windows.Controls.TextBlock
     $t2.TextWrapping = 'Wrap'; $t2.FontSize = 13; Set-KCor $t2 Foreground 'Texto2'
     $t2.Text = "$($Imp.Modelo)  ·  $($Imp.Ip)$(if ($Imp.HostFixo) { "  ·  nome na rede $($Imp.Host)" } else { '  ·  sem nome na rede: vai pelo IP' })  ·  driver: $($Imp.Driver)" +
@@ -144,8 +153,38 @@ function Show-KImpressorasAchadas($Achadas) {
         [void]$u.PnlImpAchadas.Children.Add($t)
         return
     }
+    # Novas em cima; as já configuradas neste PC ficam recolhidas no fim (misturadas confundiam)
+    $novas = @($Achadas | Where-Object { -not $_.Instalada })
+    $ja = @($Achadas | Where-Object Instalada)
+    if (-not $novas) {
+        $t = New-Object Windows.Controls.TextBlock
+        $t.Text = 'Nenhuma impressora nova: todas as que responderam já estão configuradas neste PC.'
+        $t.TextWrapping = 'Wrap'; Set-KCor $t Foreground 'Texto2'; $t.Margin = '0,10'
+        [void]$u.PnlImpAchadas.Children.Add($t)
+    }
     $p = $true
-    foreach ($a in $Achadas) { $l = New-KLinhaImpressora $a $p; $p = $false; [void]$u.PnlImpAchadas.Children.Add($l.Linha); $script:KLinhasImp += $l }
+    foreach ($a in $novas) { $l = New-KLinhaImpressora $a $p; $p = $false; [void]$u.PnlImpAchadas.Children.Add($l.Linha); $script:KLinhasImp += $l }
+    if ($ja) {
+        $caixa = New-Object Windows.Controls.StackPanel
+        $caixa.Visibility = 'Collapsed'
+        $p = $true
+        foreach ($a in $ja) { $l = New-KLinhaImpressora $a $p; $p = $false; $l.Linha.Opacity = 0.75; [void]$caixa.Children.Add($l.Linha); $script:KLinhasImp += $l }
+        $bt = New-Object Windows.Controls.Button
+        $bt.Style = $u.Janela.FindResource('BtnMini')
+        $bt.HorizontalAlignment = 'Left'; $bt.Margin = '0,12,0,4'
+        $bt.Content = "Mostrar as $($ja.Count) já configurada(s) neste PC"
+        $bt.ToolTip = 'Elas ficam desmarcadas; marque só se quiser adicionar de novo'
+        $bt.Tag = @{ Caixa = $caixa; N = $ja.Count }
+        $bt.Add_Click({
+            param($s)
+            $c = $s.Tag.Caixa
+            $abrir = $c.Visibility -ne 'Visible'
+            $c.Visibility = if ($abrir) { 'Visible' } else { 'Collapsed' }
+            $s.Content = if ($abrir) { 'Esconder as já configuradas' } else { "Mostrar as $($s.Tag.N) já configurada(s) neste PC" }
+        })
+        [void]$u.PnlImpAchadas.Children.Add($bt)
+        [void]$u.PnlImpAchadas.Children.Add($caixa)
+    }
     $u.TxtResumoImp.Text = "$($Achadas.Count) impressora(s) na rede  ·  $(@($Achadas | Where-Object Instalada).Count) já configurada(s) neste PC"
 }
 
@@ -155,7 +194,7 @@ function Initialize-KPaginaImpressoras {
     $ui.NavImpressoras.Add_Checked({ Update-KListaImpressorasInstaladas })
     $ui.BtnImpProcurar.Add_Click({
         $script:KUi.PnlImpAchadas.Children.Clear()
-        Start-KTarefaGui 'Procurando impressoras na rede' -Script { @(Find-KImpressorasRede) } -AoConcluir {
+        Start-KTarefaGui 'Procurando impressoras na rede' -Fila Impressoras -Script { @(Find-KImpressorasRede) } -AoConcluir {
             param($res)
             Show-KImpressorasAchadas @($res)
         }
@@ -163,7 +202,7 @@ function Initialize-KPaginaImpressoras {
     $ui.BtnImpAdicionar.Add_Click({
         $sel = @($script:KLinhasImp | Where-Object { $_.Interruptor.IsChecked } | ForEach-Object { @{ Imp = $_.Interruptor.Tag; Nome = $_.Nome.Text.Trim() } })
         if (-not $sel) { Set-KStatus 'Marque ao menos uma impressora (Procurar na rede primeiro)'; return }
-        Start-KTarefaGui 'Adicionando impressoras' -Parametros @{ Sel = $sel; Scanner = [bool]$script:KUi.ChkImpScanner.IsChecked } -Script {
+        Start-KTarefaGui 'Adicionando impressoras' -Fila Impressoras -Parametros @{ Sel = $sel; Scanner = [bool]$script:KUi.ChkImpScanner.IsChecked } -Script {
             param($Sel, $Scanner)
             Write-KLog 'Impressoras' Titulo
             Start-KEtapas ($Sel.Count + 1) 'Impressoras'

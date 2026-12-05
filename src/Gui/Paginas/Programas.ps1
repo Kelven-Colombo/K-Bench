@@ -126,7 +126,7 @@ function Invoke-KAtualizarAppsGui {
     $lista = @($itens | ForEach-Object { "$($_.Nome)  $($_.Versao) → $($_.Atualizacao)" })
     if ((Confirm-KGui "Atualizar $($itens.Count) programa(s)?`n`n$(Format-KListaCurta $lista)`n`nUm por um, pelo winget. Feche os programas antes, se der." 'Atualizar programas') -ne 'Yes') { return }
     $pac = @($itens | ForEach-Object { [pscustomobject]@{ Nome = $_.Nome; Id = $_.WingetId; Versao = $_.Versao; Disponivel = $_.Atualizacao; Fonte = $_.WingetFonte } })
-    Start-KTarefaGui 'Atualizando programas' -Parametros @{ Itens = $pac } -Script {
+    Start-KTarefaGui 'Atualizando programas' -Fila Instalador -Parametros @{ Itens = $pac } -Script {
         param($Itens)
         Write-KLog 'Atualizar programas' Titulo
         Update-KProgramas -Atualizacoes $Itens
@@ -148,7 +148,7 @@ function Invoke-KDesinstalarGui {
     }
     if ((Confirm-KGui $msg 'Desinstalar') -ne 'Yes') { return }
     $titulo = if ($apps.Count -eq 1) { "Desinstalando $($apps[0].Nome)" } else { "Desinstalando $($apps.Count) programas" }
-    Start-KTarefaGui $titulo -Parametros @{ Apps = $apps; Silencioso = [bool]$script:KUi.ChkDesSilencioso.IsChecked } -Script {
+    Start-KTarefaGui $titulo -Fila Instalador -Parametros @{ Apps = $apps; Silencioso = [bool]$script:KUi.ChkDesSilencioso.IsChecked } -Script {
         param($Apps, $Silencioso)
         $nomes = if ($Apps.Count -eq 1) { $Apps[0].Nome } else { "$($Apps.Count) programas" }
         New-KPontoRestauracao "K-Bench - desinstalar $nomes" | Out-Null
@@ -198,7 +198,7 @@ function Initialize-KPaginaProgramas {
         $itens = @($script:KInterruptoresRastros | Where-Object IsChecked | ForEach-Object Tag)
         if (-not $itens) { Set-KStatus 'Nenhum rastro marcado'; return }
         $grupos = @($itens | Group-Object Programa | ForEach-Object { @{ Nome = $_.Name; Itens = @($_.Group) } })
-        Start-KTarefaGui 'Removendo rastros' -Parametros @{ Grupos = $grupos } -Script {
+        Start-KTarefaGui 'Removendo rastros' -Fila Instalador -Parametros @{ Grupos = $grupos } -Script {
             param($Grupos)
             Start-KEtapas $Grupos.Count 'Rastros'
             foreach ($g in $Grupos) { Step-KEtapa $g.Nome; Remove-KRastros $g.Itens $g.Nome | Out-Null }

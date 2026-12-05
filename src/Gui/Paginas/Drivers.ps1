@@ -74,7 +74,7 @@ function Initialize-KPaginaDrivers {
         $msg = "Atualizar $($itens.Count) driver(s)?`n`n$(Format-KListaCurta @($itens | ForEach-Object { "$($_.Nome)  →  $($_.Disponivel) ($($_.Fonte))" }))`n`n" +
                'Antes: ponto de restauração e cópia dos drivers atuais. A tela pode piscar durante a troca do driver de vídeo.'
         if ((Confirm-KGui $msg 'Drivers') -ne 'Yes') { return }
-        Start-KTarefaGui 'Atualizando drivers' -Parametros @{ Itens = $itens } -Script {
+        Start-KTarefaGui 'Atualizando drivers' -Fila Instalador -Parametros @{ Itens = $itens } -Script {
             param($Itens)
             Write-KLog 'Atualizar drivers' Titulo
             Install-KAtualizacoesDrivers $Itens
@@ -91,7 +91,7 @@ function Initialize-KPaginaDrivers {
         $msg = if ($m.Ferramenta.Auto) { "Instalar o $($m.Ferramenta.Nome) (oficial da $($m.Marca)) e deixar ele atualizar drivers e firmware?`n`nPode levar bastante e pedir pra reiniciar no fim." }
                else { "Instalar o $($m.Ferramenta.Nome) da Microsoft Store?" }
         if ((Confirm-KGui $msg 'Drivers do fabricante') -ne 'Yes') { return }
-        Start-KTarefaGui "$($m.Ferramenta.Nome)" -Script { Write-KLog 'Drivers do fabricante' Titulo; New-KPontoRestauracao 'K-Bench - drivers do fabricante' | Out-Null; Invoke-KFerramentaFabricante | Out-Null }
+        Start-KTarefaGui "$($m.Ferramenta.Nome)" -Fila Instalador -Script { Write-KLog 'Drivers do fabricante' Titulo; New-KPontoRestauracao 'K-Bench - drivers do fabricante' | Out-Null; Invoke-KFerramentaFabricante | Out-Null }
     })
     $ui.BtnDrvPagina.Add_Click({
         $m = $script:KFabricante
@@ -114,7 +114,7 @@ function Initialize-KPaginaDrivers {
         $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
         $dlg.Description = 'Escolha a pasta do backup (Drivers_...)'
         if ("$($dlg.ShowDialog())" -ne 'OK') { return }
-        Start-KTarefaGui 'Restaurando drivers' -Parametros @{ Origem = $dlg.SelectedPath } -Script {
+        Start-KTarefaGui 'Restaurando drivers' -Fila Instalador -Parametros @{ Origem = $dlg.SelectedPath } -Script {
             param($Origem)
             Write-KLog 'Restaurar drivers' Titulo
             Restore-KDrivers -Origem $Origem
@@ -123,6 +123,6 @@ function Initialize-KPaginaDrivers {
     $ui.BtnDrvLimpar.Add_Click({
         $q = Confirm-KGui "Apagar do Windows as versões antigas de drivers que já foram substituídas e não estão em uso?`n`nO que estiver em uso o próprio Windows recusa apagar. Ajuda a liberar espaço." 'Limpar drivers antigos'
         if ($q -ne 'Yes') { return }
-        Start-KTarefaGui 'Limpando drivers antigos' -Script { Write-KLog 'Drivers antigos' Titulo; Remove-KDriversAntigos }
+        Start-KTarefaGui 'Limpando drivers antigos' -Fila Sistema -Script { Write-KLog 'Drivers antigos' Titulo; Remove-KDriversAntigos }
     })
 }

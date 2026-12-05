@@ -89,6 +89,44 @@ Test-Passo 'Rastros profundos: referência a pasta e foto do sistema' {
     if ($f.Count -lt 100 -or -not $f.Contains('Serviço|EventLog')) { throw "foto com $($f.Count) itens" }
     "$($f.Count) itens na foto em $($t.ElapsedMilliseconds) ms"
 }
+Test-Passo 'Impressoras: modelo pelo nome' {
+    $casos = @{ 'EPSON L6170 Series' = 'EpsonL6171'; 'EPSON L4150 Series' = 'EpsonL4150'; 'EPSON3A1B2C (L6170 Series)' = 'EpsonL6171'
+                'EPSON L3251 Series' = 'EpsonL3250'; 'EPSON L41500 Series' = $null; 'HP LaserJet 1020' = $null }
+    foreach ($c in $casos.Keys) {
+        $r = Get-KModeloPorNome $c
+        $id = if ($r) { $r.Id } else { $null }
+        if ($id -ne $casos[$c]) { throw "'$c' deu '$id', esperado '$($casos[$c])'" }
+    }
+    "$($casos.Count) nomes"
+}
+
+Test-Passo 'Limpeza: alvo dos comandos, apagar e inicialização órfã' {
+    $casos = @{ '"C:\Riot Games\Riot Client\RiotClientServices.exe" --launch-background-mode' = 'C:\Riot Games\Riot Client\RiotClientServices.exe'
+                'C:\Program Files\X Y\a.exe /min' = 'C:\Program Files\X Y\a.exe'; 'rundll32.exe "C:\nada\x.dll",Run' = 'C:\nada\x.dll'
+                'ctfmon.exe' = $null; 'powershell -file C:\x.ps1' = $null }
+    foreach ($c in $casos.Keys) { if ((Resolve-KAlvoComando $c) -ne $casos[$c]) { throw "Resolve-KAlvoComando '$c' deu '$(Resolve-KAlvoComando $c)'" } }
+    # Apaga só o velho, mantém a pasta do alvo
+    $d = Join-Path $env:TEMP 'kbench-teste\limpeza'
+    Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory "$d\sub" -Force | Out-Null
+    'x' | Set-Content "$d\velho.tmp"; 'x' | Set-Content "$d\sub\velho2.tmp"; 'x' | Set-Content "$d\novo.tmp"
+    foreach ($f in "$d\velho.tmp", "$d\sub\velho2.tmp", "$d\sub") { (Get-Item $f).LastWriteTime = (Get-Date).AddDays(-5) }
+    $r = Remove-KArquivosAlvos @(New-KAlvoLimpeza $d 2)
+    if ($r.Itens -ne 2 -or -not (Test-Path "$d\novo.tmp") -or (Test-Path "$d\sub")) { throw "apagou $($r.Itens), sobrou: $((Get-ChildItem $d -Recurse).Name -join ', ')" }
+    # Valor de inicialização apontando pra exe que não existe
+    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    Set-ItemProperty $run 'KBenchTesteOrfao' '"C:\NaoExiste\KBench\fantasma.exe" --tray'
+    try {
+        $o = @(Get-KInicializacaoOrfa | Where-Object Nome -eq 'KBenchTesteOrfao')
+        if ($o.Count -ne 1) { throw 'órfão de teste não achado' }
+        if ((Remove-KInicializacaoOrfa $o) -ne 1 -or (Get-ItemProperty $run -Name 'KBenchTesteOrfao' -ErrorAction SilentlyContinue)) { throw 'não removeu' }
+    } finally { Remove-ItemProperty $run 'KBenchTesteOrfao' -ErrorAction SilentlyContinue }
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    $m = @(Measure-KLimpeza -Ids 'Temporarios', 'Navegadores', 'VersoesAntigas', 'Inicializacao')
+    $tot = 0; foreach ($x in $m) { $tot += $x.Bytes }
+    "análise de $($m.Count) categorias em $([math]::Round($t.Elapsed.TotalSeconds, 1)) s, $(Format-KTamanho $tot)"
+}
+
 Test-Passo 'Download com progresso' {
     $d = Get-KDownload 'https://www.google.com/s2/favicons?domain=videolan.org&sz=64' (Join-Path $Saida 'teste-download.png')
     if ((Get-Item $d).Length -lt 100) { throw 'arquivo vazio' }

@@ -89,7 +89,7 @@ function Initialize-KPaginaBateria {
             Set-KStatus $(if ($ignorar) { 'Preferências salvas' } else { 'Nenhuma alteração pra aplicar' })
             return
         }
-        Start-KTarefaGui 'Correções de energia' -Parametros @{ Aplicar = $aplicar; Desfazer = $desfazer } -Script {
+        Start-KTarefaGui 'Correções de energia' -Fila Sistema -Parametros @{ Aplicar = $aplicar; Desfazer = $desfazer } -Script {
             param($Aplicar, $Desfazer)
             Write-KLog 'Correções de energia' Titulo
             Start-KEtapas ($Desfazer.Count + $Aplicar.Count) 'Energia'
@@ -105,7 +105,7 @@ function Initialize-KPaginaBateria {
     })
     # A barra animada faz o próprio K-Bench pedir timer rápido e aparecer na medição: fica escondida (-SemBarra)
     $ui.BtnEnergia.Add_Click({
-        Start-KTarefaGui 'Análise de energia (60 s)' -SemBarra -Script {
+        Start-KTarefaGui 'Análise de energia (60 s)' -Fila Medicao -SemBarra -Script {
             [pscustomobject]@{ Arquivo = (Invoke-KAnaliseEnergia -Segundos 60 | Where-Object { $_ -is [string] } | Select-Object -First 1); Correcoes = @(Get-KSituacaoCorrecoes) }
         } -AoConcluir {
             param($res)
@@ -120,7 +120,7 @@ function Initialize-KPaginaBateria {
         if (-not $l) { Set-KStatus 'Este PC não tem bateria'; return }
         if ($l.NaTomada) { Set-KStatus 'Tire o carregador antes do teste de consumo'; return }
         $script:KUi.DgBateria.ItemsSource = $null
-        Start-KTarefaGui 'Teste de consumo' -SemBarra -Script { @(Invoke-KTesteConsumo) } -AoConcluir {
+        Start-KTarefaGui 'Teste de consumo' -Fila Medicao -SemBarra -Script { @(Invoke-KTesteConsumo) } -AoConcluir {
             param($res)
             $a = @($res | Where-Object { $_ -and $_.PSObject.Properties['Status'] })
             if ($a) {

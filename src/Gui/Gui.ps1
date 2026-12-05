@@ -35,7 +35,7 @@ function New-KJanela {
 
     # ── Navegação (registrada antes das páginas: a página já está visível quando o handler dela roda) ──
     $script:KPaginas = [ordered]@{
-        NavDiagnostico = 'PgDiagnostico'; NavManutencao = 'PgManutencao'; NavReparos = 'PgReparos'; NavTweaks = 'PgTweaks'
+        NavDiagnostico = 'PgDiagnostico'; NavManutencao = 'PgManutencao'; NavLimpeza = 'PgLimpeza'; NavReparos = 'PgReparos'; NavTweaks = 'PgTweaks'
         NavProgramas = 'PgProgramas'; NavPacotes = 'PgPacotes'; NavDrivers = 'PgDrivers'; NavImpressoras = 'PgImpressoras'
         NavPerfis = 'PgPerfis'; NavBateria = 'PgBateria'
     }
@@ -52,6 +52,7 @@ function New-KJanela {
 
     Initialize-KPaginaDiagnostico
     Initialize-KPaginaManutencao
+    Initialize-KPaginaLimpeza
     Initialize-KPaginaOtimizar
     Initialize-KPaginaProgramas
     Initialize-KPaginaPacotes
@@ -69,6 +70,7 @@ function Show-KGui {
     Start-KLog 'gui' | Out-Null
     Initialize-KPool            # abre os runspaces em paralelo com a montagem da janela
     $janela = New-KJanela
+    Initialize-KTerminalAoVivo
 
     # Leituras em segundo plano já na abertura: quando o usuário clicar na página, a lista está pronta
     $janela.Add_ContentRendered({
@@ -84,10 +86,12 @@ function Show-KGui {
 
     $janela.Add_Closing({
         param($s, $e)
-        if ($script:KTarefa) {
-            if ((Confirm-KGui "Ainda executando: $($script:KTarefa.Nome).`nFechar mesmo assim?" 'K-Bench' 'YesNo' 'Warning') -ne 'Yes') { $e.Cancel = $true; return }
+        $ativas = @($script:KTarefas | Where-Object { $_ })
+        if ($ativas) {
+            if ((Confirm-KGui "Ainda executando: $(($ativas | ForEach-Object Nome) -join ', ').`nFechar mesmo assim?" 'K-Bench' 'YesNo' 'Warning') -ne 'Yes') { $e.Cancel = $true; return }
         }
         $timer.Stop()
+        Update-KGui   # grava no log o que ainda estava na fila
         Stop-KTarefas
     })
 

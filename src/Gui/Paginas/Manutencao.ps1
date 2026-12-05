@@ -32,7 +32,7 @@ function Initialize-KPaginaManutencao {
         $etapas = @($u.PnlEtapas.Children | ForEach-Object Child | Where-Object IsChecked | ForEach-Object { $_.Tag.Id })
         if (-not $etapas) { Set-KStatus 'Ative ao menos uma etapa'; return }
         $modo = if ($u.RbCompleta.IsChecked) { 'Completa' } else { 'Rapida' }
-        Start-KTarefaGui "Manutenção $(if ($modo -eq 'Rapida') { 'rápida' } else { 'completa' })" -Parametros @{
+        Start-KTarefaGui "Manutenção $(if ($modo -eq 'Rapida') { 'rápida' } else { 'completa' })" -Fila Sistema -Parametros @{
             Modo = $modo; Etapas = $etapas; FonteISO = $u.TxtFonte.Text.Trim(); Agendar = [bool]$u.ChkAgendarDisco.IsChecked
         } -Script {
             param($Modo, $Etapas, $FonteISO, $Agendar)
@@ -50,7 +50,7 @@ function Initialize-KPaginaManutencao {
     $ui.BtnReparos.Add_Click({
         $ids = @($script:KUi.PnlReparos.Children | ForEach-Object Child | Where-Object IsChecked | ForEach-Object Tag)
         if (-not $ids) { Set-KStatus 'Ative ao menos um reparo'; return }
-        Start-KTarefaGui 'Reparos' -Parametros @{ Ids = $ids } -Script {
+        Start-KTarefaGui 'Reparos' -Fila Sistema -Parametros @{ Ids = $ids } -Script {
             param($Ids)
             Start-KEtapas $Ids.Count 'Reparo'
             foreach ($i in $Ids) { Step-KEtapa ((Get-KReparos | Where-Object Id -eq $i).Nome); Invoke-KReparo $i }

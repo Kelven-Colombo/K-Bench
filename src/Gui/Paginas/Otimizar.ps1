@@ -38,7 +38,7 @@ function Update-KListaTweaks {
 function Start-KCarregarTweaks {
     Start-KSegundoPlano 'Tweaks' -Script { @(Get-KSituacaoTweaks) } -AoConcluir {
         param($res)
-        if (-not $res -or $script:KTarefa) { return }
+        if (-not $res -or (Test-KTarefaAtiva 'Otimizações') -or (Test-KTarefaAtiva 'Verificando ajustes')) { return }
         $script:KTweaksCarregados = $true
         $script:KSituacaoTweaks = @($res)
         Invoke-KAoMostrar 'PgTweaks' { Update-KListaTweaks $script:KSituacaoTweaks }
@@ -82,7 +82,7 @@ function Initialize-KPaginaOtimizar {
         if (-not ($aplicar + $desfazer)) { Set-KStatus 'Nenhuma alteração pra aplicar'; return }
         $agressivos = @($script:KInterruptoresTweaks | Where-Object { $_.IsChecked -and $_.Tag.Pendente -and $_.Tag.Nivel -eq 'Agressivo' } | ForEach-Object { $_.Tag.Nome })
         if ($agressivos -and (Confirm-KGui "Ajustes agressivos marcados:`n`n$(Format-KListaCurta $agressivos)`n`nContinuar?" 'Otimizar' 'YesNo' 'Warning') -ne 'Yes') { return }
-        Start-KTarefaGui 'Otimizações' -Parametros @{ Aplicar = $aplicar; Desfazer = $desfazer; Todos = [bool]$script:KUi.ChkContasNovas.IsChecked } -Script {
+        Start-KTarefaGui 'Otimizações' -Fila Sistema -Parametros @{ Aplicar = $aplicar; Desfazer = $desfazer; Todos = [bool]$script:KUi.ChkContasNovas.IsChecked } -Script {
             param($Aplicar, $Desfazer, $Todos)
             Write-KLog 'Otimizações' Titulo
             if ($Aplicar) { New-KPontoRestauracao 'K-Bench - otimizações' | Out-Null }

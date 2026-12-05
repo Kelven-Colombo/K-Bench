@@ -569,6 +569,7 @@
           <TextBlock Text="Ferramentas" Style="{StaticResource Secao}" Foreground="{DynamicResource LadoTexto}" Margin="10,0,0,6"/>
           <RadioButton Name="NavDiagnostico" Style="{StaticResource Nav}" Tag="&#xE9D9;" Content="Diagnóstico" IsChecked="True"/>
           <RadioButton Name="NavManutencao" Style="{StaticResource Nav}" Tag="&#xE90F;" Content="Manutenção"/>
+          <RadioButton Name="NavLimpeza" Style="{StaticResource Nav}" Tag="&#xEA99;" Content="Limpeza"/>
           <RadioButton Name="NavReparos" Style="{StaticResource Nav}" Tag="&#xE15E;" Content="Reparos"/>
           <RadioButton Name="NavTweaks" Style="{StaticResource Nav}" Tag="&#xE9E9;" Content="Otimizar"/>
           <RadioButton Name="NavProgramas" Style="{StaticResource Nav}" Tag="&#xE71D;" Content="Programas"/>
@@ -712,6 +713,34 @@
           <Border Style="{StaticResource Cartao}" Padding="16,4" VerticalAlignment="Top">
             <StackPanel Name="PnlReparos"/>
           </Border>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- Limpeza -->
+      <Grid Name="PgLimpeza" Margin="32,26,32,8" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,18">
+          <Button Name="BtnLimpar" DockPanel.Dock="Right" VerticalAlignment="Top" Content="Limpar selecionados"/>
+          <Button Name="BtnAnalisarLimpeza" DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource BtnSec}" Content="Analisar de novo" Margin="0,0,10,0"/>
+          <StackPanel>
+            <TextBlock Text="Limpeza" Style="{StaticResource TituloPagina}"/>
+            <TextBlock Name="TxtResumoLimpeza" Text="Libera espaço e tira da inicialização o que sobrou de programas desinstalados." Style="{StaticResource SubPagina}"/>
+          </StackPanel>
+        </DockPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="RECOMENDADO" Style="{StaticResource Secao}"/>
+            <Border Style="{StaticResource Cartao}" Padding="16,4" Margin="0,0,0,18">
+              <StackPanel Name="PnlLimpezaRec"/>
+            </Border>
+            <TextBlock Text="SÓ QUANDO PRECISAR" Style="{StaticResource Secao}"/>
+            <Border Style="{StaticResource Cartao}" Padding="16,4">
+              <StackPanel Name="PnlLimpezaExtra"/>
+            </Border>
+          </StackPanel>
         </ScrollViewer>
       </Grid>
 
@@ -1292,6 +1321,18 @@
         <TextBlock Name="TxtPct" DockPanel.Dock="Right" Width="46" TextAlignment="Right" FontSize="13" Foreground="{DynamicResource Texto2}"
                    VerticalAlignment="Center" Visibility="Collapsed"/>
         <ProgressBar Name="PbOcupado" DockPanel.Dock="Right" Width="240" Maximum="100" IsIndeterminate="True" Visibility="Collapsed" VerticalAlignment="Center" Margin="16,0,0,0"/>
+        <Button Name="BtnTarefas" DockPanel.Dock="Right" Style="{StaticResource BtnMini}" Visibility="Collapsed" Margin="12,0,0,0"
+                ToolTip="O que está rodando e o que está na fila"/>
+        <CheckBox Name="ChkTerminal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"
+                  ToolTip="Abre uma janela de terminal com tudo que está acontecendo, inclusive a saída do winget, DISM e SFC">
+          <TextBlock Text="Terminal ao vivo" Foreground="{DynamicResource Texto2}" FontSize="13"/>
+        </CheckBox>
+        <Popup Name="PopTarefas" DockPanel.Dock="Right" PlacementTarget="{Binding ElementName=BtnTarefas}" Placement="Top"
+               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+          <Border Style="{StaticResource Cartao}" Padding="16,12" Width="440" Margin="8">
+            <StackPanel Name="PnlTarefas"/>
+          </Border>
+        </Popup>
         <TextBlock Name="TxtStatus" Text="Pronto" Foreground="{DynamicResource Texto2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Grid>

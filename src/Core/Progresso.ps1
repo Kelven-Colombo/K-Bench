@@ -67,7 +67,7 @@ function Send-KProgresso {
     $pct = Get-KPctGeral
     $texto = Get-KTextoProgresso
     if ($KB.LogSink) {
-        $KB.LogSink.Enqueue([pscustomobject]@{ Tipo = 'Progresso'; Nivel = 'Info'; Texto = $texto; Pct = $pct })
+        $KB.LogSink.Enqueue([pscustomobject]@{ Tipo = 'Progresso'; Nivel = 'Info'; Texto = $texto; Pct = $pct; Tarefa = $global:KTarefaId })
     } elseif (-not $KB.Silencioso) {
         if ($pct -ge 0) { Write-Progress -Activity 'K-Bench' -Status $texto -PercentComplete $pct }
         else { Write-Progress -Activity 'K-Bench' -Status $texto }

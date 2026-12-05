@@ -89,6 +89,9 @@ function Get-KRastrosProfundos {
     $out = New-Object System.Collections.Generic.List[object]
     # Confiança de uma referência: Alta se aponta pra pasta de instalação, Média se só pra pasta de dados
     $conf = { param($v) if (Test-KRefPastas $v $pa) { 'Alta' } elseif (Test-KRefPastas $v $pm) { 'Média' } else { $null } }
+    # Pré-filtro: dezenas de milhares de valores no registro; só os que citam uma das pastas (depois de expandir %variáveis%)
+    # passam pela conferência completa. Os laços quentes abaixo leem o registro direto, sem chamar função.
+    $rx = New-Object regex ((@(@($pa) + @($pm) | ForEach-Object { [regex]::Escape($_) -replace '\\\\', '[\\/]' })) -join '|'), 'IgnoreCase, Compiled'
     $r = { param($Tipo, $Caminho, $Obs, $Confianca = 'Alta', $Extra) $o = [pscustomobject]@{ Tipo = $Tipo; Caminho = $Caminho; Confianca = $Confianca; Obs = $Obs }; if ($Extra) { foreach ($k in $Extra.Keys) { $o | Add-Member $k $Extra[$k] } }; $out.Add($o) }
     $clsids = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $progids = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
@@ -113,7 +116,11 @@ function Get-KRastrosProfundos {
         if ($k) {
             foreach ($g in $k.GetSubKeyNames()) {
                 foreach ($s in 'InprocServer32', 'LocalServer32', 'InprocHandler32') {
-                    $cf = & $conf (Read-KValorReg $k "$g\$s")
+                    $sk = try { $k.OpenSubKey("$g\$s") } catch { $null }
+                    if (-not $sk) { continue }
+                    $v = "$($sk.GetValue('', $null, 'DoNotExpandEnvironmentNames'))"; $sk.Close()
+                    if (-not $v -or -not $rx.IsMatch([Environment]::ExpandEnvironmentVariables($v))) { continue }
+                    $cf = & $conf $v
                     if ($cf) { [void]$clsids.Add($g); & $r 'Chave' "$c\CLSID\$g" 'componente COM' $cf; break }
                 }
             }
@@ -138,17 +145,33 @@ function Get-KRastrosProfundos {
         if (-not $k) { continue }
         foreach ($n in $k.GetSubKeyNames()) {
             if ($n.StartsWith('.') -or $n -in 'CLSID', 'Interface', 'TypeLib', 'AppID', 'Wow6432Node', 'Installer', 'Local Settings', 'Applications', 'SystemFileAssociations') { continue }
-            $verbos = @(Get-KVerbosReg $k $n)
+            # Verbos (shell\<verbo>\command) que apontam pro programa; conta os com comando pra saber se são "todos"
+            $verbos = [System.Collections.Generic.List[object]]::new()
+            $nCmd = 0; $nCasa = 0; $abrir = 0
+            $sh = try { $k.OpenSubKey("$n\shell") } catch { $null }
+            if ($sh) {
+                foreach ($vn in $sh.GetSubKeyNames()) {
+                    $ck = try { $sh.OpenSubKey("$vn\command") } catch { $null }
+                    if (-not $ck) { continue }
+                    $cmd = "$($ck.GetValue('', $null, 'DoNotExpandEnvironmentNames'))"; $del = "$($ck.GetValue('DelegateExecute'))"; $ck.Close()
+                    $cf = $null
+                    if ($cmd) { $nCmd++; if ($rx.IsMatch([Environment]::ExpandEnvironmentVariables($cmd))) { $cf = & $conf $cmd } }
+                    if ($cf) { $nCasa++; if ($vn -eq 'open') { $abrir++ } }
+                    elseif ($del -and $clsids.Contains($del)) { $cf = 'Alta' }
+                    if ($cf) { $verbos.Add([pscustomobject]@{ Verbo = $vn; Cf = $cf }) }
+                }
+                $sh.Close()
+            }
             if ($n -notin $especiais) {
-                $icone = & $conf (Read-KValorReg $k "$n\DefaultIcon")
-                $com = (Read-KValorReg $k "$n\CLSID")
-                $comCasa = $com -and $clsids.Contains([string]$com)
-                $comCmd = @($verbos | Where-Object { $_.Cmd })
-                $todos = $comCmd.Count -and @($comCmd | Where-Object { & $conf $_.Cmd }).Count -eq $comCmd.Count
+                $icone = $null
+                $ik = try { $k.OpenSubKey("$n\DefaultIcon") } catch { $null }
+                if ($ik) { $iv = "$($ik.GetValue('', $null, 'DoNotExpandEnvironmentNames'))"; $ik.Close(); if ($iv -and $rx.IsMatch([Environment]::ExpandEnvironmentVariables($iv))) { $icone = & $conf $iv } }
+                $comCasa = $false
+                if ($clsids.Count) { $ck = try { $k.OpenSubKey("$n\CLSID") } catch { $null }; if ($ck) { $comCasa = $clsids.Contains("$($ck.GetValue(''))"); $ck.Close() } }
+                $todos = $nCmd -and $nCasa -eq $nCmd
                 # O tipo é do programa quando usa um componente dele, ou leva o nome dele e aponta pra ele (ícone,
                 # comandos). Um tipo do Windows (txtfile, DVD, AudioCD) que o programa só "pegou" não sai inteiro:
                 # sai só o que aponta pro programa (os verbos, abaixo).
-                $abrir = @($verbos | Where-Object { $_.Verbo -eq 'open' -and (& $conf $_.Cmd) }).Count
                 if ($comCasa -or (($icone -or $todos -or $abrir) -and (& $dono $n))) {
                     [void]$progids.Add($n)
                     $cfT = if ($icone) { $icone } elseif ($comCasa -or $todos) { 'Alta' } else { 'Média' }
@@ -157,12 +180,8 @@ function Get-KRastrosProfundos {
                 }
             }
             foreach ($v in $verbos) {
-                $cf = & $conf $v.Cmd
-                if (-not $cf -and $v.Delegado -and $clsids.Contains([string]$v.Delegado)) { $cf = 'Alta' }
-                if ($cf) {
-                    $tipoWin = $n -notin $especiais -and $v.Verbo -eq 'open'
-                    & $r 'Chave' "$c\$n\shell\$($v.Verbo)" $(if ($tipoWin) { "abrir $n com este programa (o Windows volta a perguntar)" } else { 'item do menu do botão direito' }) $(if ($tipoWin) { 'Média' } else { $cf })
-                }
+                $tipoWin = $n -notin $especiais -and $v.Verbo -eq 'open'
+                & $r 'Chave' "$c\$n\shell\$($v.Verbo)" $(if ($tipoWin) { "abrir $n com este programa (o Windows volta a perguntar)" } else { 'item do menu do botão direito' }) $(if ($tipoWin) { 'Média' } else { $v.Cf })
             }
         }
         foreach ($e in 'Directory\Background', 'LibraryFolder\background') {
@@ -199,7 +218,7 @@ function Get-KRastrosProfundos {
     $valor = { param($Chave, [string[]]$Nomes, $Obs, $Confianca = 'Alta', $Padrao)
         $assoc.Add([pscustomobject]@{ Chave = $Chave; Nomes = $Nomes; Padrao = $Padrao; Obs = $Obs })
         [void]$exts.Add((Split-Path ($Chave -replace '\\OpenWithProgids$', '') -Leaf)) }
-    foreach ($c in $classes) {
+    foreach ($c in $(if ($progids.Count) { $classes })) {
         $k = Open-KReg $c
         if (-not $k) { continue }
         foreach ($n in $k.GetSubKeyNames()) {

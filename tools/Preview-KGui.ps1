@@ -50,7 +50,7 @@ if (-not $SemDados) { Update-KListaPerfis 'mc'; Update-KCartaoFabricante; $scrip
 $script:KAcerLido = $true
 $ui.TxtLog.Text = "  K-Bench $($KB.Versao) | prévia`r`n`r`n===[ Diagnóstico ]===`r`n  [OK] Exemplo de linha de log`r`n  [!]  Exemplo de aviso"
 # Barra de progresso com número, como no meio de uma tarefa
-$ui.PbOcupado.Visibility = 'Visible'; $script:KPctMax = 0; Set-KBarraProgresso 37.5
+$ui.PbOcupado.Visibility = 'Visible'; $ui.PbOcupado.IsIndeterminate = $false; $ui.PbOcupado.Value = 37.5; $ui.TxtPct.Text = '37%'; $ui.TxtPct.Visibility = 'Visible'
 $ui.TxtStatus.Text = 'Instalando: Google Chrome (2 de 4)  ·  Baixando  45 MB de 120 MB'
 
 $janela.WindowStartupLocation = 'Manual'; $janela.Left = -5000; $janela.Top = 0

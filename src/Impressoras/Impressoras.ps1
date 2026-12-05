@@ -10,20 +10,31 @@
 function Get-KModelosImpressora {
     $epson = 'https://ftp.epson.com/latin/drivers/inkjet'
     @(
-        [pscustomobject]@{ Id = 'EpsonL3250'; Nome = 'Epson L3250'; Modelo = 'EPSON L3250 Series'; Assinante = 'Epson'; Versao = [version]'3.80.5.0'
+        [pscustomobject]@{ Id = 'EpsonL3250'; Nome = 'Epson L3250'; Modelo = 'EPSON L3250 Series'; Apelidos = @('L3251'); Assinante = 'Epson'; Versao = [version]'3.80.5.0'
                            Driver = "$epson/L3250_L3251_X64_38005_LA.exe"; Scanner = "$epson/L3250_L3251_EScan2_67810_LA.exe"
                            Suporte = 'https://epson.com.br/Suporte/Impressoras/Impressoras-multifuncionais/Epson-L/Epson-L3250/s/SPT_C11CJ67301' }
         [pscustomobject]@{ Id = 'EpsonL4160'; Nome = 'Epson L4160'; Modelo = 'EPSON L4160 Series'; Assinante = 'Epson'; Versao = [version]'2.100.0.0'
                            Driver = "$epson/L4160_X64_2100_LA.exe"; Scanner = "$epson/L4160_EScan2_65230_LA.exe"
                            Suporte = 'https://epson.com.br/Suporte/Impressoras/Impressoras-multifuncionais/Epson-L/Epson-L4160/s/SPT_C11CG23301' }
+        [pscustomobject]@{ Id = 'EpsonL4150'; Nome = 'Epson L4150'; Modelo = 'EPSON L4150 Series'; Assinante = 'Epson'; Versao = [version]'2.120.5.0'
+                           Driver = "$epson/L4150_X64_212005_LA.exe"; Scanner = "$epson/L4150_EScan2_65230_LA.exe"
+                           Suporte = 'https://epson.com.br/Suporte/Impressoras/Impressoras-multifuncionais/Epson-L/Epson-L4150/s/SPT_C11CG25301' }
+        # O driver da L6171 se chama "EPSON L6170 Series" (o mesmo serve pras duas)
+        [pscustomobject]@{ Id = 'EpsonL6171'; Nome = 'Epson L6171'; Modelo = 'EPSON L6170 Series'; Apelidos = @('L6170'); Assinante = 'Epson'; Versao = [version]'2.120.5.0'
+                           Driver = "$epson/L6171_X64_212005_LA.exe"; Scanner = "$epson/L6161_L6171_EScan2_65230_LA.exe"
+                           Suporte = 'https://epson.com.br/Suporte/Impressoras/Impressoras-multifuncionais/Epson-L/Epson-L6171/s/SPT_C11CG20301' }
     )
 }
 
 function Get-KModeloPorNome([string]$Nome) {
     $n = ConvertTo-KChaveNome $Nome
-    # "EPSON L3250 Series", "Epson L3250", "EPSON1A2B3C (L3250 Series)": o número do modelo basta
-    Get-KModelosImpressora | Where-Object { $n -and ($n -eq (ConvertTo-KChaveNome $_.Modelo) -or $n.Contains((ConvertTo-KChaveNome $_.Nome)) -or
-                                                     ($n -match 'epson' -and $n.Contains((ConvertTo-KChaveNome ($_.Nome -replace '^\S+\s+', ''))))) } | Select-Object -First 1
+    if (-not $n) { return }
+    # "EPSON L3250 Series", "Epson L3250", "EPSON1A2B3C (L3250 Series)", "L6170 Series": o número do modelo basta
+    Get-KModelosImpressora | Where-Object {
+        $nums = @(($_.Nome -replace '^\S+\s+', '')) + @($_.Apelidos) | Where-Object { $_ } | ForEach-Object { ConvertTo-KChaveNome $_ }
+        $n -eq (ConvertTo-KChaveNome $_.Modelo) -or $n -match "$(ConvertTo-KChaveNome $_.Nome)(series|$)" -or
+        @($nums | Where-Object { $n -match "(^|[^a-z0-9]|epson|[0-9a-f]{6})$_(series|$)" -or $n.StartsWith($_) }).Count
+    } | Select-Object -First 1
 }
 
 function ConvertTo-KVersaoDriver([uint64]$v) {
@@ -267,7 +278,11 @@ function Get-KImpressorasInstaladas {
         $host_ = if ($po.PrinterHostAddress) { $po.PrinterHostAddress } elseif ($en) { $en.PrinterAddress } else { '' }
         $dv = $drivers[$i.DriverName]
         $ver = if ($dv.DriverVersion) { ConvertTo-KVersaoDriver $dv.DriverVersion }
+        # Modelo: anotado pelo K-Bench no comentário da impressora; senão, o nome do driver ou da impressora
+        $modelo = if ("$($i.Comment)" -match 'Modelo:\s*(.+)$') { $Matches[1].Trim() } else { '' }
+        $generico = $i.DriverName -match 'IPP Class|Generic|Universal Print Class|Microsoft PCL6 Class|Microsoft PS Class'
         $cat = Get-KModeloPorNome $i.DriverName
+        $oficial = @(Get-KModeloPorNome $i.DriverName) + @($(if ($modelo) { Get-KModeloPorNome $modelo })) + @(Get-KModeloPorNome $i.Name) | Where-Object { $_ } | Select-Object -First 1
         [pscustomobject]@{
             Nome = $i.Name; Driver = $i.DriverName; DriverVersao = $ver; Porta = $i.PortName; Host = $host_; Mac = $mac; MacFim = $macFim
             Tipo = if ($i.PortName -like 'WSD-*') { 'WSD' } elseif ($en) { 'EpsonNet' } elseif ($po.PrinterHostAddress) { 'TCP/IP' } elseif ($i.PortName -like 'USB*') { 'USB' } else { 'Local' }
@@ -276,6 +291,8 @@ function Get-KImpressorasInstaladas {
             Catalogo = $(if ($cat) { $cat.Id })
             Atualizacao = [bool]($cat -and $ver -and $cat.Versao -gt $ver)
             VersaoNova = $(if ($cat) { $cat.Versao })
+            Modelo = $modelo; Generico = [bool]$generico
+            Oficial = $(if ($oficial -and $i.DriverName -ne $oficial.Modelo) { $oficial.Modelo })
         }
     }
 }
@@ -400,6 +417,8 @@ function Find-KImpressorasRede {
             }
         }
         $ja = @($instaladas | Where-Object { ($mac -and ($_.Mac -eq $mac -or ($_.MacFim -and $mac.EndsWith($_.MacFim)))) -or ($_.Host -and ($_.Host -eq $ip -or $_.Host -eq $nomeRede)) })
+        # Anota o modelo nas já configuradas (o driver genérico não diz qual é): libera o "Driver oficial" na lista
+        foreach ($x in $ja) { if ($modelo -and -not $x.Modelo) { try { Set-Printer -Name $x.Nome -Comment "Modelo: $modelo" -ErrorAction Stop } catch {} } }
         $cat = if ($modelo) { Get-KModeloPorNome $modelo }
         $sufixo = if ($mac) { $mac.Substring(6) } else { ($ip -split '\.')[-1] }
         $nomeModelo = if ($cat) { $cat.Modelo } elseif ($modelo) { $modelo } else { 'Impressora' }
@@ -429,7 +448,8 @@ function Add-KImpressoraRede {
             else { Add-PrinterPort -Name $porta -LprHostAddress $i.Host -LprQueueName 'lp' -ErrorAction Stop }
         }
         if (Get-Printer -Name $Nome -ErrorAction SilentlyContinue) { Write-KLog "Já existe uma impressora chamada $Nome" Aviso; return $true }
-        Add-Printer -Name $Nome -DriverName $drv -PortName $porta -ErrorAction Stop
+        Add-Printer -Name $Nome -DriverName $drv -PortName $porta -Comment "Modelo: $($i.Modelo)" -ErrorAction Stop
+        if ($drv -eq 'Microsoft IPP Class Driver') { Write-KLog "$Nome ficou com o driver genérico (sem nível de tinta e sem scanner). O modelo $($i.Modelo) ainda não está no catálogo do K-Bench." Aviso }
         Write-KLog "$Nome pronta$(if (-not $i.HostFixo) { ' (pelo IP; se ele mudar, é só Procurar na rede de novo que o K-Bench corrige)' })" OK
     } catch { Write-KLog "$Nome`: $($_.Exception.Message)" Erro; return $false }
     if ($Scanner -and $drv -ne 'Microsoft IPP Class Driver') { Install-KScannerImpressora $i.Modelo | Out-Null }

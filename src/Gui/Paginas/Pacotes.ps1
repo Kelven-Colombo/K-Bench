@@ -248,7 +248,7 @@ function Initialize-KPaginaPacotes {
         if ($instalar | Where-Object Fonte -eq 'odt') { $msg += "`n`nO Microsoft 365 baixa uns 3 GB e leva de 10 a 30 min." }
         if ($instalar | Where-Object Fonte -eq 'choco') { $msg += "`n`nPacotes do Chocolatey: se ele não estiver no PC, é instalado antes (instalador oficial)." }
         if ((Confirm-KGui $msg 'Pacotes') -ne 'Yes') { return }
-        Start-KTarefaGui 'Instalando pacotes' -Parametros @{ Instalar = @($instalar | ForEach-Object Id) } -Script {
+        Start-KTarefaGui 'Instalando pacotes' -Fila Instalador -Parametros @{ Instalar = @($instalar | ForEach-Object Id) } -Script {
             param($Instalar)
             Write-KLog 'Pacotes' Titulo
             Invoke-KProgramas -Instalar $Instalar

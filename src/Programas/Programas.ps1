@@ -186,6 +186,7 @@ function Update-KProgramas {
         }
     }
     Stop-KEtapas
+    if ($res.OK) { Invoke-KLimpezaPosAtualizacao }
     Write-KLog "Atualizações: $($res.OK) concluída(s)$(if ($res.Erro) { ", $($res.Erro) com erro" })" $(if ($res.Erro) { 'Aviso' } else { 'OK' })
     if ($res.Reinicio) { Write-KLog 'Reinicie o PC pra concluir algumas atualizações.' Aviso }
 }

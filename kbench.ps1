@@ -18,6 +18,7 @@
 #    .\kbench.ps1 -Perfil mc [-Modulos Tweaks,Drivers,Programas,Impressoras,Manutencao]  /  -Perfil D:\meu.json  /  -ListarPerfis
 #    .\kbench.ps1 -ProcurarImpressoras                (lista as impressoras da rede)
 #    .\kbench.ps1 -Drivers  /  -AtualizarDrivers  /  -BackupDrivers E:\  [-SemVideo]  /  -RestaurarDrivers E:\Drivers_...  /  -LimparDrivers
+#    .\kbench.ps1 -AnalisarLimpeza  /  -Limpar Recomendado  /  -Limpar Temporarios,Inicializacao   (aba Limpeza)
 #    .\kbench.ps1 -ListarInstalados  /  -DesinstalarCompleto "Nome*" [-Forcar]   (desinstala + remove rastros)
 # ============================================================
 [CmdletBinding()]
@@ -57,6 +58,8 @@ param(
     [switch]$SemVideo,
     [string]$RestaurarDrivers,
     [switch]$LimparDrivers,
+    [string[]]$Limpar,
+    [switch]$AnalisarLimpeza,
     [string]$DesinstalarCompleto,
     [switch]$Forcar,
     [switch]$Silencioso
@@ -68,7 +71,7 @@ $KXaml = Get-Content (Join-Path $PSScriptRoot 'gui\MainWindow.xaml') -Raw -Encod
 # </K-BUILD:SOURCES>
 
 # Com -File (e na reabertura como admin) "A,B" chega como um texto só: separa aqui
-foreach ($n in 'Modulos', 'Etapas', 'Reparo', 'CorrecaoEnergia', 'DesfazerEnergia', 'Tweaks', 'DesfazerTweaks', 'Instalar', 'Desinstalar') {
+foreach ($n in 'Modulos', 'Etapas', 'Reparo', 'CorrecaoEnergia', 'DesfazerEnergia', 'Tweaks', 'DesfazerTweaks', 'Instalar', 'Desinstalar', 'Limpar') {
     $v = Get-Variable $n -ValueOnly
     if ($v) { Set-Variable $n @($v | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().Trim('"', "'") } | Where-Object { $_ }) }
 }
@@ -93,7 +96,7 @@ if (-not (Test-KAdmin)) {
 # ── GUI ────────────────────────────────────────────────────────
 $temAcao = $Manutencao -or $Diagnostico -or $Reparo -or $ListarReparos -or $Bateria -or $CorrecaoEnergia -or $DesfazerEnergia -or $TesteConsumo -or $Limite80 -or $Calibrar -or $Otimizar -or $Tweaks -or $DesfazerTweaks -or $ListarTweaks -or
             $Preset -or $Instalar -or $Desinstalar -or $AtualizarProgramas -or $ListarProgramas -or $ListarInstalados -or $DesinstalarCompleto -or $Perfil -or $ListarPerfis -or $ProcurarImpressoras -or
-            $Drivers -or $AtualizarDrivers -or $BackupDrivers -or $RestaurarDrivers -or $LimparDrivers
+            $Drivers -or $AtualizarDrivers -or $BackupDrivers -or $RestaurarDrivers -or $LimparDrivers -or $Limpar -or $AnalisarLimpeza
 if (-not $temAcao) {
     Show-KGui
     return
@@ -164,6 +167,21 @@ if ($Drivers -or $AtualizarDrivers) {
 if ($BackupDrivers) { Write-KLog 'Backup dos drivers' Titulo; Backup-KDrivers -Destino $BackupDrivers -SemVideo:$SemVideo | Out-Null }
 if ($RestaurarDrivers) { Write-KLog 'Restaurar drivers' Titulo; Restore-KDrivers -Origem $RestaurarDrivers }
 if ($LimparDrivers) { Write-KLog 'Drivers antigos' Titulo; Remove-KDriversAntigos }
+if ($AnalisarLimpeza) {
+    Write-KLog 'Análise da limpeza' Titulo
+    $cats = @{}; foreach ($c in Get-KCategoriasLimpeza) { $cats[$c.Id] = $c }
+    foreach ($m in Measure-KLimpeza) {
+        Write-KLog ("{0,-18} {1,9} {2,6} item(ns)  {3}" -f $m.Id, (Format-KTamanho $m.Bytes), $m.Itens, $m.Detalhe) $(if ($cats[$m.Id].Marcada) { 'Info' } else { 'Detalhe' })
+    }
+    Write-KLog 'Limpe com: -Limpar Recomendado  |  ou  -Limpar Temporarios,Inicializacao,...' Detalhe
+}
+if ($Limpar) {
+    $ids = @(foreach ($l in $Limpar) { if ($l -eq 'Recomendado') { Get-KCategoriasLimpeza | Where-Object Marcada | ForEach-Object Id } else { $l } })
+    $validos = @(Get-KCategoriasLimpeza | ForEach-Object Id)
+    $ruins = @($ids | Where-Object { $_ -notin $validos })
+    if ($ruins) { Write-KLog "Categoria desconhecida: $($ruins -join ', ') (use $($validos -join ', '))" Erro }
+    else { Invoke-KLimpeza -Ids ($ids | Sort-Object -Unique) }
+}
 if ($Perfil) {
     $p = Get-KPerfil $Perfil
     if ($p) { Invoke-KPerfil $p -Modulos $Modulos }

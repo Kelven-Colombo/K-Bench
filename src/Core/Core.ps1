@@ -4,7 +4,7 @@
 
 if (-not $global:KB) {
     $global:KB = [hashtable]::Synchronized(@{
-        Versao     = '1.2.1'
+        Versao     = '1.3.0'
         Raiz       = Join-Path $env:ProgramData 'K-Bench'
         LogFile    = $null
         LogSink    = $null      # ConcurrentQueue quando a GUI está ativa
@@ -37,15 +37,19 @@ function Write-KLog {
         'Detalhe' { "       $Mensagem" }
         default   { "  $Mensagem" }
     }
-    if ($KB.LogFile) {
-        try { Add-Content -LiteralPath $KB.LogFile -Value $linha -Encoding UTF8 -ErrorAction Stop } catch {}
-    }
     if ($KB.LogSink) {
-        $KB.LogSink.Enqueue([pscustomobject]@{ Tipo = 'Log'; Nivel = $Nivel; Texto = $linha })
+        # Na janela, quem grava o arquivo é ela (um escritor só; várias tarefas gravando juntas perdiam linhas)
+        $KB.LogSink.Enqueue([pscustomobject]@{ Tipo = 'Log'; Nivel = $Nivel; Texto = $linha; Tarefa = $global:KTarefaId })
     } else {
+        if ($KB.LogFile) { try { Add-Content -LiteralPath $KB.LogFile -Value $linha -Encoding UTF8 -ErrorAction Stop } catch {} }
         $cor = @{ OK = 'Green'; Aviso = 'Yellow'; Erro = 'Red'; Titulo = 'Cyan'; Detalhe = 'Gray'; Info = 'White' }[$Nivel]
         Write-Host $linha -ForegroundColor $cor
     }
+}
+
+# Saída crua de um programa (winget, DISM, SFC...) que não vai pro log: só pro terminal ao vivo da janela
+function Write-KConsole([string]$Texto) {
+    if ($KB.LogSink -and -not $global:KSemProgresso) { $KB.LogSink.Enqueue([pscustomobject]@{ Tipo = 'Console'; Texto = "       $Texto"; Tarefa = $global:KTarefaId }) }
 }
 
 # ── Ambiente ───────────────────────────────────────────────────
@@ -110,17 +114,22 @@ function Invoke-KNativo {
     $saida  = New-Object System.Collections.Generic.List[string]
     $nome   = [IO.Path]::GetFileNameWithoutExtension($Arquivo).ToUpper()
     $limite = if ($TimeoutMin -gt 0) { (Get-Date).AddMinutes($TimeoutMin) } else { [datetime]::MaxValue }
+    $ultimoDez = -1
+    Write-KConsole "> $nome $($Argumentos -join ' ')"
 
     while ($null -ne ($l = $p.StandardOutput.ReadLine())) {
         $l = ($l.Replace([string][char]0, '') -replace '\x1b\[[0-9;?]*[ -/]*[@-~]', '').TrimEnd()   # sem códigos de cor do terminal
         if (-not $l.Trim()) { continue }
         # barra do winget (█▒, "2 MB / 10 MB", girador -\|/) também é progresso
         if ($l.Length -lt 90 -and ($l -match '\d{1,3}([.,]\d+)?\s?%' -or $l -match '[█▒]|\d\s?[KMG]i?B\s/\s' -or $l -match '^\s*[-\\|/]\s*$')) {
-            Write-KProgresso $nome $(if ($l -match '[█▒]') { ($l -replace '[█▒]+', '').Trim() } else { $l.Trim() }) (Get-KPctLinha $l)
+            $pct = Get-KPctLinha $l
+            Write-KProgresso $nome $(if ($l -match '[█▒]') { ($l -replace '[█▒]+', '').Trim() } else { $l.Trim() }) $pct
+            # No terminal: uma linha a cada 10% (o girador e a barra redesenhada só poluiriam)
+            if ($pct -ge 0 -and [math]::Floor($pct / 10) -ne $ultimoDez) { $ultimoDez = [math]::Floor($pct / 10); Write-KConsole "$nome $([int]$pct)%" }
             continue
         }
         $saida.Add($l)
-        if (-not $SemLog) { Write-KLog $l.Trim() Detalhe }
+        if (-not $SemLog) { Write-KLog $l.Trim() Detalhe } else { Write-KConsole "$nome  $($l.Trim())" }
         if ((Get-Date) -gt $limite) {
             try { $p.Kill() } catch {}
             Write-KLog "$nome excedeu $TimeoutMin min e foi encerrado" Aviso

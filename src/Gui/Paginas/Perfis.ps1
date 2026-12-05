@@ -200,7 +200,7 @@ function Initialize-KPaginaPerfis {
                $(if ($agr) { "`n`nInclui ajustes agressivos: $($agr -join ', ')." } else { '' }) +
                $(if ($p.Programas -contains 'M365Pessoal' -or $p.Programas -contains 'M365Empresas') { "`n`nO Microsoft 365 sozinho leva de 10 a 30 min." } else { '' })
         if ((Confirm-KGui $msg 'Aplicar perfil') -ne 'Yes') { return }
-        Start-KTarefaGui "Perfil $($p.Nome)" -Parametros @{ Perfil = $p } -Script {
+        Start-KTarefaGui "Perfil $($p.Nome)" -Fila Instalador -Parametros @{ Perfil = $p } -Script {
             param($Perfil)
             Invoke-KPerfil $Perfil
         } -AoConcluir { $script:KTweaksCarregados = $false; $script:KPacotesDesatualizados = $true; $script:KApps = $null }

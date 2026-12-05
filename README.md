@@ -52,6 +52,8 @@ powershell -ExecutionPolicy Bypass -File .\kbench.ps1
 .\kbench.ps1 -BackupDrivers E:\ -SemVideo        # copia os drivers em uso pro pendrive (antes de formatar)
 .\kbench.ps1 -RestaurarDrivers E:\Drivers_Acer_Nitro_ANV15-51_20261119
 .\kbench.ps1 -LimparDrivers                      # apaga versões antigas que sobraram no repositório de drivers
+.\kbench.ps1 -AnalisarLimpeza                    # quanto dá pra liberar por categoria + inicialização órfã
+.\kbench.ps1 -Limpar Recomendado                 # ou -Limpar Temporarios,Navegadores,Inicializacao,...
 .\kbench.ps1 -ListarInstalados                   # tudo que está instalado (Painel de Controle + Store)
 .\kbench.ps1 -DesinstalarCompleto "Zoom*"        # desinstala e remove rastros de confiança alta: pastas, registro, tipos de arquivo, menu do botão direito, firewall, PATH (-Forcar: mesmo se o desinstalador falhar)
 ```

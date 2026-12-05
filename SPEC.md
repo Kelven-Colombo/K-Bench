@@ -175,8 +175,11 @@ Marcas mais frequentes: Samsung, Acer, Positivo, Lenovo, montados. Máquina de t
   trocar pro driver oficial, remover só a impressora ou impressora + driver (o driver só sai se nenhuma outra usar).
 - Driver oficial por modelo (Epson Brasil, assinatura da Epson conferida): o pacote autoextraível é um zip, então
   o K-Bench extrai e instala só o INF do modelo (`pnputil` + `Add-PrinterDriver`), sem telas. Epson Scan 2: `Setup.exe /SI`.
-- Catálogo: L3250 e L4160. Modelo fora do catálogo: driver que já esteja no Windows, senão o genérico "Microsoft IPP Class Driver".
-- L6170: sem página no site da Epson Brasil (descontinuada); usa o driver que já estiver no PC ou o IPP genérico.
+- Catálogo: L3250 (L3251), L4150, L4160 e L6171 (o INF chama de "EPSON L6170 Series"; driver da Epson América Latina).
+  Modelo fora do catálogo: driver que já esteja no Windows, senão o genérico "Microsoft IPP Class Driver".
+- O modelo achado na rede fica no comentário da impressora ("Modelo: ..."). Impressora com driver genérico ganha a
+  pílula "Driver genérico" e o botão "Driver oficial" quando o catálogo tem o modelo.
+- Na busca, as impressoras já configuradas neste PC ficam num grupo escondido à parte (não vêm marcadas).
 
 ### 2.7 Perfis — **entregue (v1, 19/11/2026)**
 - Padrão no código (Meu / MC / Clientes); editar grava `C:\ProgramData\K-Bench\perfis\<id>.json`, que passa a valer. "Restaurar padrão" apaga a cópia.
@@ -190,6 +193,31 @@ Um perfil = seleção de tweaks + programas + runtimes + drivers/impressoras + c
 | **Meu** | Configuração pessoal do técnico. |
 | **MC Serviços** (loja da família: documentos, consultas online, design, gráfica rápida) | Epson **L3250** (driver + Epson Scan 2 + impressora configurada), Chrome (perfil com Gmail), Google Drive para Windows, Affinity, runtimes. Uso intenso de web apps (Canva, Bling, ChatGPT, iLovePDF/IMG). A detalhar. |
 | **Clientes** | Debloat, programas básicos, Microsoft 365, runtimes. Sem impressoras. |
+
+### 2.8 Limpeza (v1.3, 05/12/2026) — `src\Limpeza\Limpeza.ps1`
+- Aba própria: analisa ao abrir (poucos segundos), mostra o tamanho por categoria e o total do que está marcado.
+- Recomendado (marcado): temporários (> 2 dias), cache dos navegadores (Chrome/Edge/Brave/Opera/Vivaldi/Firefox, sem
+  tocar em senha, histórico ou login), downloads do Windows Update e Otimização de Entrega (para o serviço antes),
+  relatórios de erro (despejos de tela azul das últimas 2 semanas ficam), miniaturas, shaders, sobras de instaladores
+  (winget, Chocolatey, `cache\drivers`, C:\NVIDIA, C:\AMD), versões antigas de apps Squirrel (`app-x.y.z`; fica a atual
+  e a que estiver aberta) e **inicialização órfã**.
+- Inicialização órfã: valores Run/RunOnce (máquina, 32 bits e cada usuário logado), atalhos da pasta Inicializar e
+  tarefas agendadas de terceiros que apontam pra um programa que não existe mais (ex.: RiotClient depois de
+  desinstalar o Riot), mais as marcas de liga/desliga do Gerenciador de Tarefas sem valor. Só conta caminho completo.
+  Backup em `estado\limpeza\<data>`: registro em `.reg`, atalho movido, tarefa exportada em XML.
+- Só quando precisar (sem volta, pede confirmação): drivers antigos, lixeira, Windows.old (cleanmgr) e pontos de
+  restauração antigos (fica o mais recente).
+- Depois de "Atualizar programas", limpa sozinho as versões antigas dos apps e os downloads do winget/Chocolatey.
+
+### 2.9 Várias tarefas ao mesmo tempo (v1.3)
+- Cada tarefa tem uma fila: Instalador (o Windows roda um instalador por vez), Sistema (manutenção, limpeza, reparos,
+  otimizações), Impressoras e Medição. Fila diferente roda junto; mesma fila espera (o log diz quem está esperando).
+- Botões não travam mais. A barra mostra a média das tarefas; o botão "N tarefas" abre o painel com o % de cada uma
+  e "Tirar da fila".
+- Terminal ao vivo (opcional, lembra a escolha): janela do PowerShell com o log e a saída dos programas (winget,
+  DISM, pnputil) em tempo real, com cores e o nome da tarefa quando há mais de uma.
+- Desempenho: a varredura profunda de rastros caiu de ~14 s pra ~5 s por programa (filtro por regex compilado e
+  leitura do registro sem chamadas de função no laço).
 
 ## 3. CLI (exemplos)
 

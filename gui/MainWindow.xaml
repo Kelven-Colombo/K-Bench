@@ -8,6 +8,49 @@
     <!-- As cores vêm de src\Gui\Tema.ps1 (claro e escuro) -->
     <FontFamily x:Key="Icones">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
+    <!-- Logo: o mesmo desenho gera o launcher/kbench.ico (tools/New-KIcone.ps1) -->
+    <DrawingImage x:Key="Logo">
+      <DrawingImage.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing>
+            <GeometryDrawing.Brush>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#1F2A3F" Offset="0"/>
+                <GradientStop Color="#0B111D" Offset="1"/>
+              </LinearGradientBrush>
+            </GeometryDrawing.Brush>
+            <GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,256,256" RadiusX="56" RadiusY="56"/></GeometryDrawing.Geometry>
+          </GeometryDrawing>
+          <GeometryDrawing>
+            <GeometryDrawing.Pen>
+              <Pen Thickness="4">
+                <Pen.Brush>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#40FFFFFF" Offset="0"/>
+                    <GradientStop Color="#0CFFFFFF" Offset="1"/>
+                  </LinearGradientBrush>
+                </Pen.Brush>
+              </Pen>
+            </GeometryDrawing.Pen>
+            <GeometryDrawing.Geometry><RectangleGeometry Rect="2,2,252,252" RadiusX="54" RadiusY="54"/></GeometryDrawing.Geometry>
+          </GeometryDrawing>
+          <DrawingGroup>
+            <DrawingGroup.Transform><TranslateTransform X="-14"/></DrawingGroup.Transform>
+            <GeometryDrawing>
+              <GeometryDrawing.Brush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                  <GradientStop Color="#62DDF7" Offset="0"/>
+                  <GradientStop Color="#2E7BDA" Offset="1"/>
+                </LinearGradientBrush>
+              </GeometryDrawing.Brush>
+              <GeometryDrawing.Geometry><RectangleGeometry Rect="66,60,44,136" RadiusX="5" RadiusY="5"/></GeometryDrawing.Geometry>
+            </GeometryDrawing>
+            <GeometryDrawing Brush="White" Geometry="M 116,104 L 160,60 L 208,60 L 144,124 L 216,196 L 170,196 L 116,142 Z"/>
+          </DrawingGroup>
+        </DrawingGroup>
+      </DrawingImage.Drawing>
+    </DrawingImage>
+
     <!-- Tipografia -->
     <Style x:Key="TituloPagina" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource Texto}"/>
@@ -547,7 +590,10 @@
     <Border Grid.Column="0" Background="{DynamicResource Lado}">
       <DockPanel Margin="14,20,14,16">
         <StackPanel DockPanel.Dock="Top" Margin="8,0,8,22">
-          <TextBlock Text="K-Bench" Foreground="{DynamicResource LadoForte}" FontSize="24" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+          <StackPanel Orientation="Horizontal">
+            <Image Source="{StaticResource Logo}" Width="32" Height="32" Margin="0,0,10,0" VerticalAlignment="Center"/>
+            <TextBlock Text="K-Bench" Foreground="{DynamicResource LadoForte}" FontSize="24" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" VerticalAlignment="Center"/>
+          </StackPanel>
           <TextBlock Name="TxtMaquina" Foreground="{DynamicResource LadoTexto}" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom">

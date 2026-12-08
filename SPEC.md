@@ -96,6 +96,11 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
 - Aba **Programas** = gerenciador do que está instalado: lista com ícone, versão, atualização disponível (winget),
   filtro "Com atualização", atualizar (um, vários ou todos) e desinstalar completo (abaixo).
 - Aba **Pacotes** (antiga Programas) = catálogo pra instalar, com ícone do site oficial (favicon em cache) e presets.
+  WhatsApp **Beta** (Store 9NBDXK71NK08) é o padrão; o normal continua no catálogo. Categoria Inteligência artificial:
+  ChatGPT (OpenAI.ChatGPT), Claude (Anthropic.Claude) e Gemini (Google.GeminiDesktop), todos de fonte oficial.
+- Listas com caixinha (Programas, Drivers): cada clique alterna só aquela linha; Shift marca o intervalo.
+- Ícone: o logo é vetorial, no `gui\MainWindow.xaml` (recurso `Logo`: janela, barra de tarefas e menu lateral);
+  `tools\New-KIcone.ps1` gera o `launcher\kbench.ico` a partir dele.
   Dá pra tirar qualquer pacote da lista (os padrão ficam ocultos e voltam em "Mostrar ocultos") e adicionar outro
   colando a linha do winget ou do Chocolatey: o K-Bench lê nome, descrição e site, sugere a categoria e deixa trocar.
   Fica em `estado\pacotes.json`. Chocolatey é instalado pelo instalador oficial só quando um pacote dele é usado.
@@ -191,7 +196,7 @@ Um perfil = seleção de tweaks + programas + runtimes + drivers/impressoras + c
 | Perfil | Conteúdo inicial |
 |---|---|
 | **Meu** | Configuração pessoal do técnico. |
-| **MC Serviços** (loja da família: documentos, consultas online, design, gráfica rápida) | Epson **L3250** (driver + Epson Scan 2 + impressora configurada), Chrome (perfil com Gmail), Google Drive para Windows, Affinity, runtimes. Uso intenso de web apps (Canva, Bling, ChatGPT, iLovePDF/IMG). A detalhar. |
+| **MC Serviços** (loja da família: documentos, consultas online, design, gráfica rápida) | Epson **L3250, L4150, L4160 e L6171** (driver + Epson Scan 2), manutenção rápida, 38 ajustes. Chrome Beta, Brave, Firefox, Google Drive, Microsoft 365, WhatsApp Beta, ChatGPT, Claude, Gemini, Affinity, Inkscape, K-Lite, Spotify, WinRAR, Everything, Revo, Rufus, UniGetUI, qBittorrent e runtimes (com XNA e OpenAL). Definido em 08/12/2026. |
 | **Clientes** | Debloat, programas básicos, Microsoft 365, runtimes. Sem impressoras. |
 
 ### 2.8 Limpeza (v1.3, 05/12/2026) — `src\Limpeza\Limpeza.ps1`

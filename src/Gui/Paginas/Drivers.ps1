@@ -67,6 +67,7 @@ function Initialize-KPaginaDrivers {
     })
     $ui.BtnDrvProcurar.Add_Click({ Start-KListarDrivers $true })
     $ui.ChkDrvTodos.Add_Click({ if ($script:KDrivers) { Show-KDrivers } })
+    Enable-KSelecaoPorClique $ui.DgDrivers
     $ui.DgDrivers.Add_SelectionChanged({ Update-KBotaoDrivers })
     $ui.BtnDrvInstalar.Add_Click({
         $itens = @($script:KUi.DgDrivers.SelectedItems | Where-Object { $_.Situacao -eq 'Atualização' })

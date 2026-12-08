@@ -7,6 +7,14 @@
 # Carrega o XAML, liga tema e navegação e inicializa as páginas (sem mostrar)
 function New-KJanela {
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
+    # Identidade própria na barra de tarefas: sem isto a janela entra no grupo do powershell.exe
+    # e a barra mostra o ícone do PowerShell em vez do K-Bench. Tem que vir antes de criar a janela.
+    try {
+        if (-not ('KBench.Shell' -as [type])) {
+            Add-Type -Namespace KBench -Name Shell -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);'
+        }
+        [void][KBench.Shell]::SetCurrentProcessExplicitAppUserModelID('KBench.Bancada')
+    } catch {}
     [xml]$xml = $KXaml
     $janela = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xml))
     $script:KUi = @{ Janela = $janela }
@@ -15,6 +23,7 @@ function New-KJanela {
         $script:KUi[$nome] = $janela.FindName($nome)
     }
     $ui = $script:KUi
+    try { $janela.Icon = $janela.FindResource('Logo') } catch {}   # ícone da janela e da barra de tarefas
     $janela.TaskbarItemInfo = New-Object System.Windows.Shell.TaskbarItemInfo   # progresso no ícone da barra de tarefas
     Set-KTema $janela (Get-KTemaEscolhido)
     $janela.Add_SourceInitialized({ Set-KTema $script:KUi.Janela $script:KTemaAtual.Tema })

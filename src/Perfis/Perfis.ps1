@@ -30,8 +30,12 @@ function Get-KPerfisPadrao {
                   'AppsSegundoPlano', 'OutlookNovo', 'VincularCelular', 'WuSemDrivers') `
         -Programas ((& $preset 'Runtimes', 'Tecnico', 'Dev') + 'Firefox', 'VLC', 'NanaZip')
     $mc = New-KPerfil 'mc' 'MC Serviços' 'PCs da loja: documentos, consultas online, design e gráfica rápida. Impressoras da rede.' `
-        -Tweaks ((& $nivel 'Seguro', 'Recomendado') + 'NumLock', 'SemTeclasAderencia') `
-        -Programas (& $preset 'MC', 'Runtimes') -Drivers 'EpsonL3250' -AtualizarDrivers $true
+        -Tweaks @('AbrirEsteComputador', 'Anuncios', 'AppsMicrosoft', 'AppsSegundoPlano', 'AppsTerceiros', 'Atividades', 'BingIniciar', 'ChatTeams',
+                  'Copilot', 'EdgeQuieto', 'EmailAntigo', 'EncerrarTarefa', 'EntregaP2P', 'Extensoes', 'GameDvr', 'MenuAntigo', 'ModoEscuro',
+                  'MouseSemAceleracao', 'NumLock', 'Ocultos', 'OutlookNovo', 'Paciencia', 'PesquisaIcone', 'Publicidade', 'Recall', 'RemoverOneDrive',
+                  'SemAssistenciaRemota', 'SemAutoplay', 'SemPowerShell2', 'SemSmb1', 'SemTeclasAderencia', 'SemVisaoTarefas', 'SensorArmazenamento',
+                  'ServicosManual', 'Telemetria', 'VincularCelular', 'Widgets', 'WuSemReinicio') `
+        -Programas (& $preset 'MC', 'Runtimes') -Drivers 'EpsonL4160', 'EpsonL6171', 'EpsonL3250', 'EpsonL4150' -Manutencao 'Rapida'
     $cli = New-KPerfil 'clientes' 'Clientes' 'Formatação de cliente: debloat leve, programas básicos, Microsoft 365 e runtimes.' `
         -Tweaks (@(& $nivel 'Seguro', 'Recomendado') | Where-Object { $_ -notin 'RemoverOneDrive', 'ServicosManual' }) `
         -Programas ((& $preset 'Basico', 'Runtimes') + 'M365Pessoal') -AtualizarDrivers $true

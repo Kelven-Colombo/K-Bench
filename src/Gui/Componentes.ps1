@@ -123,6 +123,40 @@ function Set-KImagemIcone($Grid, [string]$Caminho) {
     $bd.Visibility = if ($bi) { 'Collapsed' } else { 'Visible' }
 }
 
+# Lista com caixinha de marcar (DataGrid Extended + CheckBox ligado ao IsSelected da linha).
+# Sem isto o clique seleciona a linha E alterna a caixinha (marca e desmarca na hora) e
+# clicar em outra linha desmarca as demais. Aqui o clique só alterna a linha; Shift marca o intervalo.
+function Enable-KSelecaoPorClique($Grade) {
+    $Grade.Add_PreviewMouseLeftButtonDown({
+        param($s, $e)
+        $shift = [bool]([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Shift)
+        if (Switch-KSelecaoLinha $s ($e.OriginalSource -as [Windows.DependencyObject]) $shift) { [void]$s.Focus(); $e.Handled = $true }
+    })
+}
+
+# Alterna a linha onde o clique caiu. $true = tratou (o DataGrid não deve fazer mais nada).
+function Switch-KSelecaoLinha($Grade, [Windows.DependencyObject]$Origem, [bool]$Shift) {
+    $d = $Origem
+    $linha = $null
+    while ($d) {
+        if ($d -is [Windows.Controls.DataGridRow]) { $linha = $d; break }
+        if ($d -is [Windows.Controls.Primitives.ScrollBar] -or $d -is [Windows.Controls.Primitives.DataGridColumnHeader] -or $d -is [Windows.Controls.DataGrid]) { return $false }
+        if ($d -is [Windows.Controls.Primitives.ButtonBase] -and $d -isnot [Windows.Controls.CheckBox]) { return $false }   # botão dentro da linha
+        $d = if ($d -is [Windows.Media.Visual] -or $d -is [Windows.Media.Media3D.Visual3D]) { [Windows.Media.VisualTreeHelper]::GetParent($d) } else { [Windows.LogicalTreeHelper]::GetParent($d) }
+    }
+    if (-not $linha) { return $false }
+    $item = $linha.Item
+    $ancora = $Grade.Tag
+    if ($Shift -and $null -ne $ancora -and $Grade.Items.Contains($ancora)) {
+        $a = $Grade.Items.IndexOf($ancora); $b = $Grade.Items.IndexOf($item)
+        foreach ($i in [math]::Min($a, $b)..[math]::Max($a, $b)) { $x = $Grade.Items[$i]; if (-not $Grade.SelectedItems.Contains($x)) { [void]$Grade.SelectedItems.Add($x) } }
+    } else {
+        if ($Grade.SelectedItems.Contains($item)) { [void]$Grade.SelectedItems.Remove($item) } else { [void]$Grade.SelectedItems.Add($item) }
+        $Grade.Tag = $item
+    }
+    $true
+}
+
 # Linha simples (sem interruptor) com destaque no hover
 function New-KLinhaSimples($Conteudo, [bool]$Primeira) {
     $dentro = New-Object Windows.Controls.Border

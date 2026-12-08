@@ -190,6 +190,7 @@ function Initialize-KPaginaProgramas {
     })
     $ui.RbAppsTodos.Add_Checked({ if ($script:KAppsLista) { Set-KFiltroApps } })
     $ui.RbAppsAtualizar.Add_Checked({ if ($script:KAppsLista) { Set-KFiltroApps } })
+    Enable-KSelecaoPorClique $ui.DgApps
     $ui.DgApps.Add_SelectionChanged({ Update-KBotoesApps })
     $ui.BtnAppsAtualizar.Add_Click({ Invoke-KAtualizarAppsGui })
     $ui.BtnDesinstalar.Add_Click({ Invoke-KDesinstalarGui })

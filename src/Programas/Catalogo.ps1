@@ -49,64 +49,71 @@ function Get-KCatalogoProgramas {
     & $p DirectX 'DirectX (junho/2010)'  'As DLLs antigas do DirectX 9/10/11 que jogos e emuladores pedem. Não tem desinstalador.' $rt 'Microsoft.DirectX' $base 'winget' '%SystemRoot%\System32\d3dx9_43.dll' $true
     & $p WebView2 'WebView2'  'Motor do Edge usado por apps (Teams, Outlook novo...). Já vem no Windows 11.' $rt 'Microsoft.EdgeWebView2Runtime' @('Runtimes') 'winget' '%ProgramFiles(x86)%\Microsoft\EdgeWebView\Application' $true
     & $p Java    'Java 8 (Oracle)'  'Só se algum programa pedir (bancos antigos, alguns sistemas fiscais).' $rt 'Oracle.JavaRuntimeEnvironment'
-    & $p XNA     'XNA Framework 4.0'  'Jogos indie antigos (Terraria, Stardew Valley antigo...).' $rt 'Microsoft.XNARedist'
-    & $p OpenAL  'OpenAL'  'Áudio de jogos antigos.' $rt 'CreativeTechnology.OpenAL'
+    & $p XNA     'XNA Framework 4.0'  'Jogos indie antigos (Terraria, Stardew Valley antigo...).' $rt 'Microsoft.XNARedist' @('MC')
+    & $p OpenAL  'OpenAL'  'Áudio de jogos antigos.' $rt 'CreativeTechnology.OpenAL' @('MC')
 
     # ── Navegadores ──
     $c = 'Navegadores'
-    & $p Chrome  'Google Chrome' '' $c 'Google.Chrome' @('Basico', 'MC')
-    & $p Firefox 'Firefox' '' $c 'Mozilla.Firefox'
-    & $p Brave   'Brave' 'Bloqueia anúncios por padrão.' $c 'Brave.Brave'
-    & $p ChromeBeta 'Google Chrome Beta' 'Instala ao lado do Chrome normal.' $c 'Google.Chrome.Beta'
+    & $p Chrome  'Google Chrome' '' $c 'Google.Chrome' @('Basico')
+    & $p Firefox 'Firefox' '' $c 'Mozilla.Firefox' @('MC')
+    & $p Brave   'Brave' 'Bloqueia anúncios por padrão.' $c 'Brave.Brave' @('MC')
+    & $p ChromeBeta 'Google Chrome Beta' 'Instala ao lado do Chrome normal.' $c 'Google.Chrome.Beta' @('MC')
     & $p Helium  'Helium' 'Baseado no Chromium, leve, sem rastreamento e com bloqueio de anúncios.' $c 'ImputNet.Helium'
 
     # ── Documentos e Office ──
     $c = 'Documentos e Office'
-    & $p M365Pessoal  'Microsoft 365 (conta pessoal/família)' 'Word, Excel, PowerPoint, Outlook e OneNote. Ativa com a conta Microsoft do cliente.' $c 'O365HomePremRetail' @() 'odt'
+    & $p M365Pessoal  'Microsoft 365 (conta pessoal/família)' 'Word, Excel, PowerPoint, Outlook e OneNote. Ativa com a conta Microsoft do cliente.' $c 'O365HomePremRetail' @('MC') 'odt'
     & $p M365Empresas 'Microsoft 365 (conta empresarial)' 'Mesmos apps, para assinaturas Business/escola.' $c 'O365BusinessRetail' @() 'odt'
     & $p LibreOffice  'LibreOffice' 'Pacote de escritório gratuito, abre arquivos do Office.' $c 'TheDocumentFoundation.LibreOffice'
     & $p OnlyOffice   'ONLYOFFICE' 'Gratuito, com visual parecido com o do Office e ótima compatibilidade com .docx/.xlsx/.pptx.' $c 'ONLYOFFICE.DesktopEditors'
-    & $p AcrobatReader 'Adobe Acrobat Reader' 'Leitor de PDF mais compatível (formulários, assinaturas).' $c 'Adobe.Acrobat.Reader.64-bit' @('Basico', 'MC')
+    & $p AcrobatReader 'Adobe Acrobat Reader' 'Leitor de PDF mais compatível (formulários, assinaturas).' $c 'Adobe.Acrobat.Reader.64-bit' @('Basico')
     & $p Sumatra      'SumatraPDF' 'Leitor de PDF levíssimo.' $c 'SumatraPDF.SumatraPDF'
 
     # ── Nuvem e comunicação ──
     $c = 'Nuvem e comunicação'
     & $p GoogleDrive 'Google Drive para computador' '' $c 'Google.GoogleDrive' @('MC')
-    & $p WhatsApp    'WhatsApp' 'Da Microsoft Store.' $c '9NKSQGP7F2NH' @('MC') 'msstore'
+    & $p WhatsAppBeta 'WhatsApp Beta' 'Da Microsoft Store. Recebe as novidades antes; é o padrão do K-Bench.' $c '9NBDXK71NK08' @('MC') 'msstore'
+    & $p WhatsApp    'WhatsApp' 'Versão normal, da Microsoft Store. Não instale junto com o Beta.' $c '9NKSQGP7F2NH' @() 'msstore'
     & $p Telegram    'Telegram' '' $c 'Telegram.TelegramDesktop'
     & $p Discord     'Discord' '' $c 'Discord.Discord'
     & $p Zoom        'Zoom' '' $c 'Zoom.Zoom'
     & $p Teams       'Microsoft Teams' '' $c 'Microsoft.Teams'
 
+    # ── Inteligência artificial ──
+    $c = 'Inteligência artificial'
+    & $p ChatGPT 'ChatGPT' 'App oficial da OpenAI.' $c 'OpenAI.ChatGPT' @('MC')
+    & $p Claude  'Claude' 'App oficial da Anthropic.' $c 'Anthropic.Claude' @('MC')
+    & $p Gemini  'Gemini' 'App oficial do Google.' $c 'Google.GeminiDesktop' @('MC')
+
     # ── Design e mídia ──
     $c = 'Design e mídia'
     & $p Affinity 'Affinity' 'Foto, vetor e diagramação num app só. Gratuito.' $c 'Canva.Affinity' @('MC')
-    & $p Inkscape 'Inkscape' 'Vetor, gratuito.' $c 'Inkscape.Inkscape'
+    & $p Inkscape 'Inkscape' 'Vetor, gratuito.' $c 'Inkscape.Inkscape' @('MC')
     & $p Gimp     'GIMP' 'Edição de imagem, gratuito.' $c 'GIMP.GIMP.3'
     & $p VLC      'VLC' 'Toca qualquer vídeo ou áudio.' $c 'VideoLAN.VLC' @('Basico', 'MC')
     & $p MPCHC    'MPC-HC' 'Player leve e clássico.' $c 'clsid2.mpc-hc'
-    & $p KLite    'K-Lite Codec Pack (Standard)' 'Codecs pra todo formato + MPC-HC. Use no lugar do MPC-HC avulso.' $c 'CodecGuide.K-LiteCodecPack.Standard'
-    & $p Spotify  'Spotify' '' $c 'Spotify.Spotify'
+    & $p KLite    'K-Lite Codec Pack (Standard)' 'Codecs pra todo formato + MPC-HC. Use no lugar do MPC-HC avulso.' $c 'CodecGuide.K-LiteCodecPack.Standard' @('MC')
+    & $p Spotify  'Spotify' '' $c 'Spotify.Spotify' @('MC')
     & $p OBS      'OBS Studio' 'Gravar a tela e fazer live.' $c 'OBSProject.OBSStudio'
     & $p Audacity 'Audacity' 'Edição de áudio.' $c 'Audacity.Audacity'
     & $p ShareX   'ShareX' 'Captura de tela com edição e gravação.' $c 'ShareX.ShareX'
 
     # ── Utilitários ──
     $c = 'Utilitários'
-    & $p SevenZip  '7-Zip' 'Abre .zip, .rar, .7z...' $c '7zip.7zip' @('Basico', 'MC', 'Tecnico')
+    & $p SevenZip  '7-Zip' 'Abre .zip, .rar, .7z...' $c '7zip.7zip' @('Basico', 'Tecnico')
     & $p NanaZip   'NanaZip' '7-Zip com cara de Windows 11 (entra no menu de contexto novo).' $c 'M2Team.NanaZip'
-    & $p WinRAR    'WinRAR' 'Pago (avaliação sem prazo).' $c 'RARLab.WinRAR'
-    & $p Revo      'Revo Uninstaller' 'Desinstalador com limpeza de rastros (o K-Bench também tem: aba Programas).' $c 'RevoUninstaller.RevoUninstaller'
-    & $p UniGetUI  'UniGetUI' 'Interface pro winget/Scoop/Chocolatey: ver e atualizar tudo instalado.' $c 'Devolutions.UniGetUI'
+    & $p WinRAR    'WinRAR' 'Pago (avaliação sem prazo).' $c 'RARLab.WinRAR' @('MC')
+    & $p Revo      'Revo Uninstaller' 'Desinstalador com limpeza de rastros (o K-Bench também tem: aba Programas).' $c 'RevoUninstaller.RevoUninstaller' @('MC')
+    & $p UniGetUI  'UniGetUI' 'Interface pro winget/Scoop/Chocolatey: ver e atualizar tudo instalado.' $c 'Devolutions.UniGetUI' @('MC')
     & $p NotepadPP 'Notepad++' '' $c 'Notepad++.Notepad++' @('Tecnico')
-    & $p Everything 'Everything' 'Busca de arquivos instantânea.' $c 'voidtools.Everything' @('Tecnico')
+    & $p Everything 'Everything' 'Busca de arquivos instantânea.' $c 'voidtools.Everything' @('Tecnico', 'MC')
     & $p PowerToys 'PowerToys' 'Utilitários da Microsoft (FancyZones, renomear em massa...).' $c 'Microsoft.PowerToys'
     & $p Bitwarden 'Bitwarden' 'Gerenciador de senhas gratuito.' $c 'Bitwarden.Bitwarden'
-    & $p qBittorrent 'qBittorrent' '' $c 'qBittorrent.qBittorrent'
+    & $p qBittorrent 'qBittorrent' '' $c 'qBittorrent.qBittorrent' @('MC')
 
     # ── Acesso remoto ──
     $c = 'Acesso remoto'
-    & $p AnyDesk    'AnyDesk' 'Pra dar suporte a distância.' $c 'AnyDesk.AnyDesk' @('Basico', 'MC')
+    & $p AnyDesk    'AnyDesk' 'Pra dar suporte a distância.' $c 'AnyDesk.AnyDesk' @('Basico')
     & $p TeamViewer 'TeamViewer' '' $c 'TeamViewer.TeamViewer'
 
     # ── Ferramentas do técnico ──
@@ -115,7 +122,7 @@ function Get-KCatalogoProgramas {
     & $p HWiNFO   'HWiNFO' 'Sensores, temperaturas e detalhes de hardware.' $c 'REALiX.HWiNFO' @('Tecnico')
     & $p CPUZ     'CPU-Z' '' $c 'CPUID.CPU-Z' @('Tecnico')
     & $p HWMonitor 'HWMonitor' '' $c 'CPUID.HWMonitor'
-    & $p Rufus    'Rufus' 'Criar pendrive de instalação do Windows.' $c 'Rufus.Rufus' @('Tecnico')
+    & $p Rufus    'Rufus' 'Criar pendrive de instalação do Windows.' $c 'Rufus.Rufus' @('Tecnico', 'MC')
     & $p DDU      'DDU (Display Driver Uninstaller)' 'Remove driver de vídeo por completo. Use no modo de segurança.' $c 'Wagnardsoft.DisplayDriverUninstaller' @('Tecnico')
     & $p IntelDSA 'Assistente de Driver e Suporte Intel' 'Atualiza drivers Intel (vídeo, Wi-Fi, Bluetooth) direto da Intel.' $c 'Intel.IntelDriverAndSupportAssistant'
     & $p NvidiaApp 'NVIDIA App' 'Drivers e ajustes da placa NVIDIA (substituiu o GeForce Experience). Da Microsoft Store, publicado pela NVIDIA.' $c 'XP8CLZL93F5Z4P' @() 'msstore'
@@ -165,7 +172,7 @@ function Get-KSitesProgramas {
         Chrome = 'chrome.google.com'; ChromeBeta = 'chrome.google.com'; Firefox = 'www.firefox.com'; Brave = 'brave.com'; Helium = 'helium.computer'
         M365Pessoal = 'microsoft365.com'; M365Empresas = 'microsoft365.com'; LibreOffice = 'libreoffice.org'; OnlyOffice = 'onlyoffice.com'
         AcrobatReader = 'acrobat.adobe.com'; Sumatra = 'sumatrapdfreader.org'
-        GoogleDrive = 'drive.google.com'; WhatsApp = 'whatsapp.com'; Telegram = 'telegram.org'; Discord = 'discord.com'; Zoom = 'zoom.us'; Teams = 'teams.microsoft.com'
+        GoogleDrive = 'drive.google.com'; WhatsApp = 'whatsapp.com'; WhatsAppBeta = 'whatsapp.com'; ChatGPT = 'chatgpt.com'; Claude = 'claude.ai'; Gemini = 'gemini.google.com'; Telegram = 'telegram.org'; Discord = 'discord.com'; Zoom = 'zoom.us'; Teams = 'teams.microsoft.com'
         Affinity = 'affinity.studio'; Inkscape = 'inkscape.org'; Gimp = 'gimp.org'; VLC = 'videolan.org'; MPCHC = 'mpc-hc.org'; KLite = 'codecguide.com'
         Spotify = 'spotify.com'; OBS = 'obsproject.com'; Audacity = 'audacityteam.org'; ShareX = 'getsharex.com'
         SevenZip = '7-zip.org'; NanaZip = 'nanazip.app'; WinRAR = 'win-rar.com'; Revo = 'www.revouninstaller.com'; UniGetUI = 'unigetui.com'

@@ -89,6 +89,17 @@ Test-Passo 'Rastros profundos: referência a pasta e foto do sistema' {
     if ($f.Count -lt 100 -or -not $f.Contains('Serviço|EventLog')) { throw "foto com $($f.Count) itens" }
     "$($f.Count) itens na foto em $($t.ElapsedMilliseconds) ms"
 }
+Test-Passo 'Drivers: o mais novo pela data e pela versão' {
+    $casos = @(
+        , @('23/11/2026', '32.0.101.7095', '22/02/2023', '31.0.101.4146', 1)    # Intel do site x Windows Update velho
+        , @('02/04/2025', '32.0.101.6733', '23/11/2026', '32.0.101.7095', -1)
+        , @('01/01/2025', '1.2', '01/01/2025', '1.10', -1)                      # mesma data: decide a versão
+        , @('', '2.0', '', '2.0', 0)
+    )
+    foreach ($c in $casos) { if ((Compare-KDriver $c[0] $c[1] $c[2] $c[3]) -ne $c[4]) { throw "Compare-KDriver $($c[0..3] -join ' ') deveria dar $($c[4])" } }
+    "$($casos.Count) casos"
+}
+
 Test-Passo 'Impressoras: modelo pelo nome' {
     $casos = @{ 'EPSON L6170 Series' = 'EpsonL6171'; 'EPSON L4150 Series' = 'EpsonL4150'; 'EPSON3A1B2C (L6170 Series)' = 'EpsonL6171'
                 'EPSON L3251 Series' = 'EpsonL3250'; 'EPSON L41500 Series' = $null; 'HP LaserJet 1020' = $null }

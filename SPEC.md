@@ -149,6 +149,11 @@ Como ficou na v1:
 - **Windows Update pela API do próprio Windows** (Microsoft.Update.Session, `Type='Driver'`), casando pelo Hardware ID de cada
   dispositivo. Funciona mesmo com o ajuste "drivers fora do Windows Update" ligado (ele só tira os drivers do automático).
   Primeira busca: 1 a 3 min.
+- Só sugere driver **mais novo que o instalado**, como o Windows decide: pela data do driver e, na mesma data, pela versão.
+  O Windows Update pode oferecer vários pro mesmo aparelho (inclusive mais velhos que um baixado do fabricante): fica o
+  mais novo; se todos forem mais velhos, a linha mostra "Já é mais novo" com a oferta e a data, e o log diz o que foi
+  ignorado. As colunas Instalado e Disponível mostram versão e data. Extensão (ex.: painel da Intel) só entra se for
+  mais nova que o driver do aparelho. (v1.3.2)
 - **NVIDIA**: consulta oficial por Device ID (a mesma do app da NVIDIA), compara com a versão instalada (32.0.16.2124 = 621.24),
   baixa o pacote do site da NVIDIA (assinatura conferida) e instala em silêncio. AMD/Intel: Windows Update + Intel DSA (Programas).
 - **Fabricante**: Dell Command | Update (CLI), Lenovo System Update (linha Think, CLI), HP Image Assistant (linhas

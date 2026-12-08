@@ -1105,7 +1105,7 @@
                     <DataTemplate><TextBlock Text="{Binding Instalado}" Foreground="{DynamicResource Texto2}"/></DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="DISPONÍVEL" Width="215">
+                <DataGridTemplateColumn Header="DISPONÍVEL" Width="250">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate><TextBlock Text="{Binding DisponivelTexto}"/></DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
@@ -1125,6 +1125,10 @@
                           <Setter TargetName="txt" Property="Foreground" Value="{DynamicResource PilMarcaTxt}"/>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding Situacao}" Value="Atualizado">
+                          <Setter TargetName="pilula" Property="Background" Value="{DynamicResource PilOk}"/>
+                          <Setter TargetName="txt" Property="Foreground" Value="{DynamicResource PilOkTxt}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Situacao}" Value="Já é mais novo">
                           <Setter TargetName="pilula" Property="Background" Value="{DynamicResource PilOk}"/>
                           <Setter TargetName="txt" Property="Foreground" Value="{DynamicResource PilOkTxt}"/>
                         </DataTrigger>

@@ -82,6 +82,7 @@ function Find-KDriversWindowsUpdate {
         [pscustomobject]@{
             UpdateId = $u.Identity.UpdateID; Titulo = $u.Title; HardwareId = "$($u.DriverHardwareID)".ToLowerInvariant()
             Versao = Get-KVersaoNoTitulo $u.Title; Data = $(if ($u.DriverVerDate) { ([datetime]$u.DriverVerDate).ToString('dd/MM/yyyy') })
+            DataReal = $(if ($u.DriverVerDate) { ([datetime]$u.DriverVerDate).Date })
             Fornecedor = $u.DriverProvider; Classe = $u.DriverClass; TamanhoMB = [math]::Round($u.MaxDownloadSize / 1MB, 1)
         }
     }
@@ -104,19 +105,54 @@ function Find-KDriverNvidia([string]$DeviceId) {
     [pscustomobject]@{ Versao = "$($info.Version)"; Nome = [uri]::UnescapeDataString("$($info.Name)"); Url = $url; UrlAlternativa = $info.DownloadURL }
 }
 
+# ── Qual driver é mais novo ────────────────────────────────────
+# Como o próprio Windows decide: pela data do driver; na mesma data, pela versão.
+# 1 = A é mais novo, -1 = B é mais novo, 0 = iguais ou sem como saber.
+function Compare-KDriver($DataA, [string]$VersaoA, $DataB, [string]$VersaoB) {
+    $da = ConvertTo-KDataDriver $DataA; $db = ConvertTo-KDataDriver $DataB
+    if ($da -and $db -and $da -ne $db) { return $(if ($da -gt $db) { 1 } else { -1 }) }
+    $va = $null; $vb = $null
+    if ([version]::TryParse("$VersaoA", [ref]$va) -and [version]::TryParse("$VersaoB", [ref]$vb) -and $va -ne $vb) { return $(if ($va -gt $vb) { 1 } else { -1 }) }
+    0
+}
+
+function ConvertTo-KDataDriver($Data) {
+    if ($Data -is [datetime]) { return $Data.Date }
+    $d = [datetime]::MinValue
+    if ([datetime]::TryParseExact("$Data", 'dd/MM/yyyy', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$d)) { return $d }
+    $null
+}
+
+# Texto da coluna "Disponível": versão e tamanho em cima; data e fonte embaixo (igual à coluna "Instalado")
+function Format-KDriverDisponivel([string]$Versao, [string]$Data, [string]$Fonte, $TamanhoMB) {
+    "$((@($Versao, $(if ($TamanhoMB) { "$TamanhoMB MB" })) | Where-Object { $_ }) -join '  ·  ')`n$((@($Data, $Fonte) | Where-Object { $_ }) -join '  ·  ')"
+}
+
 # ── Tudo junto: a tela de comparação ───────────────────────────
 function Get-KSituacaoDrivers {
     param([switch]$Online, [switch]$Todos)
     $disp = @(Get-KDispositivos)
     $wu = if ($Online) { @(Find-KDriversWindowsUpdate) } else { @() }
     $usados = @{}
+    $extensoes = [System.Collections.Generic.List[object]]::new()
+    $maisNovo = { param($a, $b) Compare-KDriver $a.Data $a.Versao $b.Data $b.Versao }
     foreach ($d in $disp) {
+        # O Windows Update pode oferecer vários drivers pro mesmo aparelho (inclusive mais velhos que o
+        # instalado, quando o driver veio do site do fabricante): fica só o mais novo que o instalado.
+        $cands = @($wu | Where-Object { -not $usados[$_.UpdateId] } | Where-Object {
+            $h = $_.HardwareId; @($d.HardwareIds | Where-Object { $_ -eq $h -or $_.StartsWith("$h&") }).Count })
+        foreach ($c in $cands) { $usados[$c.UpdateId] = $true }
+        $novos = @($cands | Where-Object { -not $d.Versao -or (& $maisNovo $_ $d) -gt 0 })
+        $velhos = @($cands | Where-Object { $_ -notin $novos })
         $up = $null
-        foreach ($w in $wu) {
-            if ($usados[$w.UpdateId]) { continue }
-            if ($d.HardwareIds | Where-Object { $_ -eq $w.HardwareId -or $_.StartsWith("$($w.HardwareId)&") }) { $up = $w; break }
+        foreach ($c in $novos | Where-Object Classe -ne 'Extension') { if (-not $up -or (& $maisNovo $c $up) -gt 0) { $up = $c } }
+        foreach ($c in $novos | Where-Object Classe -eq 'Extension') { $c | Add-Member Dispositivo $d -Force; $extensoes.Add($c) }
+        $velho = $null
+        foreach ($c in @($velhos | Where-Object Classe -ne 'Extension') + @($velhos | Where-Object Classe -eq 'Extension')) {
+            # o driver principal tem preferência pra aparecer na coluna; extensão só se não houver outro
+            if (-not $velho -or ($velho.Classe -eq $c.Classe -and (& $maisNovo $c $velho) -gt 0)) { $velho = $c }
         }
-        if ($up) { $usados[$up.UpdateId] = $true }
+        foreach ($c in $velhos) { Write-KLog "$($d.Nome): o Windows Update oferece $($c.Versao) de $($c.Data), mais velho que o instalado ($($d.Versao) de $($d.Data)). Ignorado." Detalhe }
         $nv = $null
         if ($Online -and $d.ClasseId -eq 'DISPLAY' -and $d.DeviceId -match 'VEN_10DE') {
             $nv = Find-KDriverNvidia $d.DeviceId
@@ -129,6 +165,7 @@ function Get-KSituacaoDrivers {
         elseif ($up) { $sit = 'Atualização'; $fonte = 'Windows Update'; $disp_ = $(if ($up.Versao) { $up.Versao } else { $up.Data }); $dataDisp = $up.Data }
         elseif ($d.Problema -eq 28) { $sit = 'Sem driver' }
         elseif ($d.Problema) { $sit = 'Com erro' }
+        elseif ($velho) { $sit = 'Já é mais novo' }
         elseif ($Online) { $sit = 'Atualizado' }
         # Oculto = driver do próprio Windows em dia, ou componente de software sem novidade (aparece em "Mostrar todos")
         $oculto = $sit -ne 'Atualização' -and -not $d.Problema -and ($d.Microsoft -or $d.ClasseId -in 'SOFTWAREDEVICE', 'AUDIOPROCESSINGOBJECT')
@@ -140,10 +177,23 @@ function Get-KSituacaoDrivers {
             Versao = $d.Versao; Data = $d.Data
             Instalado = $(if ($d.Versao) { "$versaoMostrada`n$($d.Data)" } else { 'nenhum' })
             Disponivel = $disp_; Fonte = $fonte
-            DisponivelTexto = $(if ($disp_) { "$disp_`n$fonte$(if ($up -and $up.TamanhoMB) { "  ·  $($up.TamanhoMB) MB" })" } else { '' })
+            DisponivelTexto = $(if ($up -and -not $nv) { Format-KDriverDisponivel $up.Versao $up.Data $fonte $up.TamanhoMB }
+                                elseif ($disp_) { Format-KDriverDisponivel $disp_ '' $fonte }
+                                elseif ($velho -and -not $d.Problema) { Format-KDriverDisponivel $velho.Versao $velho.Data 'Windows Update' }
+                                else { '' })
             Situacao = $sit; DeviceId = $d.DeviceId; Inf = $d.Inf; Problema = $d.Problema
             UpdateId = $(if ($up) { $up.UpdateId }); Url = $(if ($nv) { $nv.Url }); UrlAlternativa = $(if ($nv) { $nv.UrlAlternativa })
-            Ordem = $(switch ($sit) { 'Sem driver' { 0 } 'Com erro' { 1 } 'Atualização' { 2 } default { 3 } }); Oculto = $oculto
+            Ordem = $(switch ($sit) { 'Sem driver' { 0 } 'Com erro' { 1 } 'Atualização' { 2 } 'Já é mais novo' { 3 } default { 4 } }); Oculto = $oculto
+        }
+    }
+    # Extensões (pacote extra de um aparelho, ex.: painel da Intel): só se forem mais novas que o driver dele
+    foreach ($w in $extensoes) {
+        $d = $w.Dispositivo
+        [pscustomobject]@{
+            Nome = "Extensão: $($d.Nome)"; Classe = 'Extensão'; Fornecedor = $w.Fornecedor; Sub = (@('Extensão', $w.Fornecedor) | Where-Object { $_ }) -join '  ·  '
+            Versao = ''; Data = ''; Instalado = "$($d.Versao)`n$($d.Data)"; Disponivel = $w.Versao; Fonte = 'Windows Update'
+            DisponivelTexto = Format-KDriverDisponivel $w.Versao $w.Data 'Windows Update' $w.TamanhoMB
+            Situacao = 'Atualização'; DeviceId = ''; Inf = ''; Problema = 0; UpdateId = $w.UpdateId; Url = $null; UrlAlternativa = $null; Ordem = 2; Oculto = $false
         }
     }
     # Atualização do WU que não casou com nenhum dispositivo listado (raro): mostra mesmo assim
@@ -151,7 +201,7 @@ function Get-KSituacaoDrivers {
         [pscustomobject]@{
             Nome = $w.Titulo; Classe = $w.Classe; Fornecedor = $w.Fornecedor; Sub = (@($w.Classe, $w.Fornecedor) | Where-Object { $_ }) -join '  ·  '
             Versao = ''; Data = ''; Instalado = '—'; Disponivel = $w.Versao; Fonte = 'Windows Update'
-            DisponivelTexto = "$($w.Versao)`nWindows Update$(if ($w.TamanhoMB) { "  ·  $($w.TamanhoMB) MB" })"
+            DisponivelTexto = Format-KDriverDisponivel $w.Versao $w.Data 'Windows Update' $w.TamanhoMB
             Situacao = 'Atualização'; DeviceId = ''; Inf = ''; Problema = 0; UpdateId = $w.UpdateId; Url = $null; UrlAlternativa = $null; Ordem = 2; Oculto = $false
         }
     }

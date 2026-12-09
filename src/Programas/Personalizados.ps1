@@ -131,3 +131,25 @@ function Restore-KPacotesOcultos {
     $cfg.Ocultos = @()
     Save-KConfigPacotes $cfg
 }
+
+# Busca pelo nome nos dois gerenciadores (winget com a Microsoft Store, e Chocolatey).
+# Marca o que já está na lista de pacotes, pra tela mostrar em vez de duplicar.
+function Search-KPacotes([string]$Texto, [int]$Max = 12) {
+    $t = "$Texto".Trim()
+    if (-not $t) { return }
+    $lista = @(Get-KProgramas)
+    $res = @(@(Search-KWinget $t | Select-Object -First $Max) + @(Search-KChoco $t $Max))
+    foreach ($r in $res) {
+        $na = $lista | Where-Object { @($_.Pacote -split ',') -contains $r.Id -and $_.Fonte -eq $r.Fonte } | Select-Object -First 1
+        [pscustomobject]@{
+            Nome = $r.Nome; Pacote = $r.Id; Fonte = $r.Fonte; Versao = $r.Versao
+            Descricao = $(if ($r.PSObject.Properties['Descricao']) { $r.Descricao }); Site = $(if ($r.PSObject.Properties['Site']) { $r.Site })
+            NaLista = $na
+        }
+    }
+}
+
+# Linha de instalação equivalente (pra "Pôr na lista", que busca os dados completos do pacote)
+function Get-KLinhaPacote([string]$Pacote, [string]$Fonte) {
+    if ($Fonte -eq 'choco') { "choco install $Pacote" } else { "winget install --id $Pacote --source $Fonte" }
+}

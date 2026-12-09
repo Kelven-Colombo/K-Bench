@@ -954,8 +954,8 @@
         <DockPanel Margin="0,0,0,16">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
             <Button Name="BtnPacVerificar" Content="Verificar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
-            <Button Name="BtnPacAdicionar" Content="Adicionar pacote" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
-                    ToolTip="Põe na lista qualquer pacote do winget ou do Chocolatey"/>
+            <Button Name="BtnPacAdicionar" Content="Procurar na internet" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
+                    ToolTip="Procura pelo nome no winget, na Microsoft Store e no Chocolatey, pra instalar ou pôr na lista"/>
             <Button Name="BtnPacInstalar" Content="Instalar selecionados"/>
           </StackPanel>
           <StackPanel>
@@ -986,45 +986,51 @@
                     ToolTip="Volta pra lista os pacotes padrão que você tirou"/>
           </StackPanel>
           <Grid DockPanel.Dock="Right" Width="200" VerticalAlignment="Center">
-            <TextBox Name="TxtBuscaPac"/>
+            <TextBox Name="TxtBuscaPac" ToolTip="Filtra a lista. Enter procura na internet (winget e Chocolatey)"/>
             <TextBlock Name="TxtBuscaPacDica" Text="Filtrar…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
                        VerticalAlignment="Center" Margin="11,0,0,0"/>
           </Grid>
         </DockPanel>
-        <Border Name="PnlAddPacote" Grid.Row="2" Style="{StaticResource Cartao}" Padding="18,16" Margin="0,0,0,16" Visibility="Collapsed">
+        <ScrollViewer Grid.Row="2" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto">
           <StackPanel>
-            <TextBlock Text="Adicionar pacote" FontSize="16" FontWeight="SemiBold"/>
-            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Texto2}" FontSize="13" Margin="0,2,0,12"
-                       Text="Cole a linha de instalação do winget ou do Chocolatey, ou só o Id. Ex.: winget install --id Obsidian.Obsidian  ·  choco install vlc"/>
-            <DockPanel>
-              <Button Name="BtnPacBuscar" DockPanel.Dock="Right" Content="Buscar" Style="{StaticResource BtnSec}" Margin="8,0,0,0"/>
-              <TextBox Name="TxtPacLinha" FontFamily="Cascadia Mono, Consolas" FontSize="13.5"/>
-            </DockPanel>
-            <StackPanel Name="PnlPacResultado" Visibility="Collapsed" Margin="0,16,0,0">
-              <DockPanel>
-                <Grid Name="GrdPacIcone" DockPanel.Dock="Left" Width="40" Height="40" Margin="0,18,14,0" VerticalAlignment="Top"/>
-                <StackPanel>
-                  <TextBlock Text="NOME NA LISTA" Style="{StaticResource Secao}" Margin="0,0,0,4"/>
-                  <TextBox Name="TxtPacNome"/>
-                  <TextBlock Name="TxtPacInfo" TextWrapping="Wrap" Foreground="{DynamicResource Texto2}" FontSize="13" Margin="0,6,0,0"/>
+            <Border Name="PnlAddPacote" Style="{StaticResource Cartao}" Padding="18,16" Margin="0,0,0,16" Visibility="Collapsed">
+              <StackPanel>
+                <TextBlock Text="Procurar na internet" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Texto2}" FontSize="13" Margin="0,2,0,12"
+                           Text="Digite o nome do programa: procura no winget, na Microsoft Store e no Chocolatey. Também aceita a linha de instalação (winget install --id Obsidian.Obsidian  ·  choco install vlc)."/>
+                <DockPanel>
+                  <Button Name="BtnPacBuscar" DockPanel.Dock="Right" Content="Procurar" Style="{StaticResource BtnSec}" Margin="8,0,0,0"/>
+                  <TextBox Name="TxtPacLinha" FontSize="13.5"/>
+                </DockPanel>
+                <TextBlock Name="TxtPacBuscaResumo" Foreground="{DynamicResource Texto2}" FontSize="13" Margin="0,12,0,0" Visibility="Collapsed"/>
+                <ScrollViewer Name="ScrPacBusca" MaxHeight="380" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0" Visibility="Collapsed">
+                  <StackPanel Name="PnlPacBusca"/>
+                </ScrollViewer>
+                <StackPanel Name="PnlPacResultado" Visibility="Collapsed" Margin="0,16,0,0">
+                  <DockPanel>
+                    <Grid Name="GrdPacIcone" DockPanel.Dock="Left" Width="40" Height="40" Margin="0,18,14,0" VerticalAlignment="Top"/>
+                    <StackPanel>
+                      <TextBlock Text="NOME NA LISTA" Style="{StaticResource Secao}" Margin="0,0,0,4"/>
+                      <TextBox Name="TxtPacNome"/>
+                      <TextBlock Name="TxtPacInfo" TextWrapping="Wrap" Foreground="{DynamicResource Texto2}" FontSize="13" Margin="0,6,0,0"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <TextBlock Text="CATEGORIA" Style="{StaticResource Secao}" Margin="0,14,0,6"/>
+                  <WrapPanel Name="PnlPacCategorias"/>
+                  <DockPanel Margin="0,4,0,0" LastChildFill="False">
+                    <TextBlock Text="Ou uma nova:" Foreground="{DynamicResource Texto2}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBox Name="TxtPacCategoriaNova" Width="240"/>
+                  </DockPanel>
                 </StackPanel>
-              </DockPanel>
-              <TextBlock Text="CATEGORIA" Style="{StaticResource Secao}" Margin="0,14,0,6"/>
-              <WrapPanel Name="PnlPacCategorias"/>
-              <DockPanel Margin="0,4,0,0" LastChildFill="False">
-                <TextBlock Text="Ou uma nova:" Foreground="{DynamicResource Texto2}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <TextBox Name="TxtPacCategoriaNova" Width="240"/>
-              </DockPanel>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-              <Button Name="BtnPacCancelar" Content="Cancelar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
-              <Button Name="BtnPacSalvar" Content="Pôr na lista" Style="{StaticResource BtnSec}" IsEnabled="False"/>
-            </StackPanel>
-          </StackPanel>
-        </Border>
-        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                  <Button Name="BtnPacCancelar" Content="Fechar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
+                  <Button Name="BtnPacSalvar" Content="Pôr na lista" Style="{StaticResource BtnSec}" IsEnabled="False" Visibility="Collapsed"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
           <StackPanel Name="PnlPacotes">
             <TextBlock Text="Verificando o que já está instalado…" Foreground="{DynamicResource Texto2}" Margin="0,8"/>
+          </StackPanel>
           </StackPanel>
         </ScrollViewer>
       </Grid>

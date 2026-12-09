@@ -203,8 +203,11 @@ function Update-KProgramas {
 }
 
 function Invoke-KProgramas {
-    param([string[]]$Instalar = @(), [string[]]$Desinstalar = @())
-    $cat = @(Get-KProgramas)
+    param([string[]]$Instalar = @(), [string[]]$Desinstalar = @(), [object[]]$Avulsos = @())
+    # Avulsos: pacotes achados na busca que não estão na lista (@{ Nome; Pacote; Fonte })
+    $cat = @(Get-KProgramas) + @($Avulsos | Where-Object { $_ } | ForEach-Object {
+        [pscustomobject]@{ Id = "$($_.Fonte):$($_.Pacote)"; Nome = $_.Nome; Pacote = $_.Pacote; Fonte = $_.Fonte; Site = $_.Site; Descricao = ''; Categoria = 'Avulso'; Presets = @() }
+    })
     $ordem = @{}; for ($i = 0; $i -lt $cat.Count; $i++) { $ordem[$cat[$i].Id] = $i }   # runtimes primeiro
     $mexe = @($cat | Where-Object { $_.Id -in ($Instalar + $Desinstalar) })
     if (@($mexe | Where-Object Fonte -in 'winget', 'msstore') -and -not (Install-KWinget)) { return }
@@ -222,7 +225,7 @@ function Invoke-KProgramas {
         Step-KEtapa "Instalando $($prog.Nome)"
         # Foto antes/depois (tipo Revo Pro): a desinstalação completa sabe tudo que este instalador criou
         $foto = if ($prog.Fonte -in 'winget', 'choco') { try { Get-KFotoSistema } catch { $null } }
-        $r = Install-KPrograma $id
+        $r = Install-KPrograma $(if ($prog) { $prog } else { $id })
         if ($foto -and $r -in 'OK', 'Reinicio') { try { Save-KRegistroInstalacao $foto (Get-KFotoSistema) $prog } catch { Write-KLog "Não deu pra anotar a instalação: $($_.Exception.Message)" Detalhe } }
         switch ($r) { 'OK' { $res.OK++ } 'Reinicio' { $res.OK++; $res.Reinicio++ } default { $res.Erro++ } }
     }

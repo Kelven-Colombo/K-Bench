@@ -159,6 +159,35 @@ function ConvertFrom-KTabelaWinget([string[]]$Linhas, [string[]]$Campos) {
     }
 }
 
+# Resultado do "winget search": Nome | Id | Versão | [Correspondência] | Origem.
+# O nome pode ter espaço, então corta pelas posições do cabeçalho; a origem é a última palavra.
+function ConvertFrom-KBuscaWinget([string[]]$Linhas) {
+    for ($i = 1; $i -lt $Linhas.Count; $i++) {
+        if ($Linhas[$i] -notmatch '^-{10,}\s*$') { continue }
+        $ini = @([regex]::Matches($Linhas[$i - 1], '\S+') | ForEach-Object Index)
+        if ($ini.Count -lt 4) { return }
+        for ($j = $i + 1; $j -lt $Linhas.Count; $j++) {
+            $l = $Linhas[$j].TrimEnd()
+            if ($l.Length -le $ini[2]) { break }
+            $id = $l.Substring($ini[1], $ini[2] - $ini[1]).Trim()
+            $resto = @($l.Substring($ini[2]).Trim() -split '\s+')
+            if (-not $id -or $id -match '\s|…' -or $resto.Count -lt 2) { continue }   # Id cortado pelo winget: não dá pra usar
+            [pscustomobject]@{
+                Nome = $l.Substring(0, $ini[1]).Trim().TrimEnd('…'); Id = $id
+                Versao = $(if ($resto[0] -notin 'Unknown', 'Desconhecido') { $resto[0] }); Fonte = $resto[-1]
+            }
+        }
+        return
+    }
+}
+
+function Search-KWinget([string]$Texto) {
+    $wg = Get-KCaminhoWinget
+    if (-not $wg) { return }
+    $r = Invoke-KNativo $wg @('search', "`"$($Texto -replace '"', '')`"", '--accept-source-agreements', '--disable-interactivity') -Utf8 -SemLog -TimeoutMin 2
+    ConvertFrom-KBuscaWinget $r.Saida | Where-Object { $_.Fonte -in 'winget', 'msstore' }
+}
+
 # Programas com atualização no winget (inclui os que pedem "segmentação explícita")
 function Get-KAtualizacoesWinget {
     $wg = Get-KCaminhoWinget

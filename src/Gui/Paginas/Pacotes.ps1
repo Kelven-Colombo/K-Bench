@@ -153,7 +153,10 @@ function Show-KPacoteAchado {
         [void]$u.PnlPacCategorias.Children.Add($rb)
     }
     $u.TxtPacCategoriaNova.Text = ''
+    $u.ScrPacBusca.Visibility = 'Collapsed'; $u.TxtPacBuscaResumo.Visibility = 'Collapsed'
     $u.PnlPacResultado.Visibility = 'Visible'
+    $u.BtnPacSalvar.Visibility = 'Visible'
+    $u.BtnPacCancelar.Content = if ($script:KBuscaPacotes) { 'Voltar aos resultados' } else { 'Cancelar' }
     $u.BtnPacSalvar.Content = if ($ja -and $ja.Oculto) { 'Trazer de volta' } else { 'Pôr na lista' }
     Update-KBotaoSalvarPacote
     $u.TxtPacNome.Focus() | Out-Null
@@ -175,15 +178,150 @@ function Update-KBotaoSalvarPacote {
 function Hide-KAdicionarPacote {
     $u = $script:KUi
     $script:KFilaPacotes = @()
+    $script:KBuscaPacotes = @()
     $u.PnlAddPacote.Visibility = 'Collapsed'
     $u.PnlPacResultado.Visibility = 'Collapsed'
+    $u.BtnPacSalvar.Visibility = 'Collapsed'
+    $u.ScrPacBusca.Visibility = 'Collapsed'; $u.TxtPacBuscaResumo.Visibility = 'Collapsed'
+    $u.PnlPacBusca.Children.Clear()
     $u.TxtPacLinha.Text = ''
 }
 
-function Find-KPacoteGui {
-    $t = $script:KUi.TxtPacLinha.Text.Trim()
-    if (-not $t) { Set-KStatus 'Cole a linha do winget ou do Chocolatey'; return }
-    $script:KUi.PnlPacResultado.Visibility = 'Collapsed'
+# Fecha o formulário de "pôr na lista" e volta pros resultados da busca (se tiver)
+function Hide-KFormPacote {
+    $u = $script:KUi
+    $script:KFilaPacotes = @()
+    if (-not $script:KBuscaPacotes) { Hide-KAdicionarPacote; return }
+    $u.PnlPacResultado.Visibility = 'Collapsed'
+    $u.BtnPacSalvar.Visibility = 'Collapsed'
+    $u.BtnPacCancelar.Content = 'Fechar'
+    Show-KBuscaPacotes
+}
+
+function Open-KBuscaPacotes([string]$Texto) {
+    $u = $script:KUi
+    $u.PnlAddPacote.Visibility = 'Visible'
+    if ($Texto) { $u.TxtPacLinha.Text = $Texto; Find-KPacoteGui } else { $u.TxtPacLinha.Focus() | Out-Null }
+}
+
+# ── Resultados da busca na internet ──
+function Show-KBuscaPacotes {
+    $u = $script:KUi
+    $u.PnlPacBusca.Children.Clear()
+    $res = @($script:KBuscaPacotes)
+    $nW = @($res | Where-Object Fonte -ne 'choco').Count; $nC = @($res | Where-Object Fonte -eq 'choco').Count
+    $u.TxtPacBuscaResumo.Text = if ($res) { "`"$($script:KBuscaTexto)`": $nW no winget e na Microsoft Store  ·  $nC no Chocolatey" } else { "Nada encontrado pra `"$($script:KBuscaTexto)`". Tente outro nome (em inglês costuma achar mais)." }
+    $u.TxtPacBuscaResumo.Visibility = 'Visible'
+    $u.ScrPacBusca.Visibility = if ($res) { 'Visible' } else { 'Collapsed' }
+    $origem = @{ winget = 'winget'; msstore = 'Microsoft Store'; choco = 'Chocolatey' }
+    foreach ($g in @(@('WINGET E MICROSOFT STORE', @($res | Where-Object Fonte -ne 'choco')), @('CHOCOLATEY', @($res | Where-Object Fonte -eq 'choco')))) {
+        if (-not $g[1]) { continue }
+        $tt = New-Object Windows.Controls.TextBlock
+        $tt.Text = $g[0]; $tt.Style = $u.Janela.FindResource('Secao'); $tt.Margin = '0,10,0,2'
+        [void]$u.PnlPacBusca.Children.Add($tt)
+        $primeira = $true
+        foreach ($r in $g[1]) {
+            $sit = if ($r.NaLista) { @($script:KSituacaoPacotes | Where-Object Id -eq $r.NaLista.Id)[0] }
+            $grade = New-Object Windows.Controls.Grid
+            $grade.Margin = '0,8'
+            foreach ($w in 'Auto', '*', 'Auto') { [void]$grade.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{ Width = $w })) }
+            $ic = New-KIconeLista (Get-KIconePacote $r) (Get-KLetra $r.Nome) 32
+            $ic.Margin = '0,0,12,0'; $ic.VerticalAlignment = 'Top'
+            [void]$grade.Children.Add($ic)
+
+            $sp = New-Object Windows.Controls.StackPanel
+            $l1 = New-Object Windows.Controls.WrapPanel
+            $nm = New-Object Windows.Controls.TextBlock
+            $nm.Text = $r.Nome; $nm.FontWeight = 'SemiBold'; $nm.Margin = '0,0,8,2'; $nm.VerticalAlignment = 'Center'
+            [void]$l1.Children.Add($nm)
+            [void]$l1.Children.Add((New-KPilula $origem[$r.Fonte] 'Neutro'))
+            if ($sit -and $sit.Instalado) { [void]$l1.Children.Add((New-KPilula 'Instalado' 'Ok')) }
+            elseif ($r.NaLista) { [void]$l1.Children.Add((New-KPilula 'Já está na lista' 'Marca')) }
+            [void]$sp.Children.Add($l1)
+            $l2 = New-Object Windows.Controls.TextBlock
+            $l2.Text = (@($r.Pacote, $(if ($r.Versao) { "versão $($r.Versao)" })) | Where-Object { $_ }) -join '  ·  '
+            $l2.FontSize = 12; Set-KCor $l2 Foreground 'Texto3'
+            [void]$sp.Children.Add($l2)
+            if ($r.Descricao) {
+                $l3 = New-Object Windows.Controls.TextBlock
+                $l3.Text = $r.Descricao; $l3.FontSize = 12.5; $l3.TextTrimming = 'CharacterEllipsis'; $l3.ToolTip = $r.Descricao; $l3.Margin = '0,2,0,0'
+                Set-KCor $l3 Foreground 'Texto2'
+                [void]$sp.Children.Add($l3)
+            }
+            [Windows.Controls.Grid]::SetColumn($sp, 1)
+            [void]$grade.Children.Add($sp)
+
+            $bts = New-Object Windows.Controls.StackPanel
+            $bts.Orientation = 'Horizontal'; $bts.VerticalAlignment = 'Center'; $bts.Margin = '12,0,0,0'
+            if (-not $r.NaLista) {
+                $bl = New-Object Windows.Controls.Button
+                $bl.Style = $u.Janela.FindResource('BtnMini'); $bl.Content = 'Pôr na lista'; $bl.Tag = $r; $bl.Margin = '0,0,6,0'
+                $bl.ToolTip = 'Guarda na lista de pacotes (e nos perfis), na categoria que você escolher'
+                $bl.Add_Click({ Find-KPacoteGui (Get-KLinhaPacote $args[0].Tag.Pacote $args[0].Tag.Fonte) })
+                [void]$bts.Children.Add($bl)
+            }
+            $bi = New-Object Windows.Controls.Button
+            $bi.Style = $u.Janela.FindResource('BtnMini'); $bi.Content = 'Instalar'; $bi.Tag = $r; $bi.Margin = '0'
+            $bi.IsEnabled = -not ($sit -and $sit.Instalado)
+            [Windows.Automation.AutomationProperties]::SetName($bi, "Instalar $($r.Nome)")
+            $bi.Add_Click({ Install-KPacoteBuscaGui $args[0].Tag })
+            [void]$bts.Children.Add($bi)
+            [Windows.Controls.Grid]::SetColumn($bts, 2)
+            [void]$grade.Children.Add($bts)
+
+            $bd = New-Object Windows.Controls.Border
+            if (-not $primeira) { Set-KCor $bd BorderBrush 'Linha'; $bd.BorderThickness = '0,1,0,0' }
+            $primeira = $false
+            $bd.Child = $grade
+            [void]$u.PnlPacBusca.Children.Add($bd)
+        }
+    }
+}
+
+function Install-KPacoteBuscaGui($R) {
+    $origem = @{ winget = 'winget'; msstore = 'Microsoft Store'; choco = 'Chocolatey' }[$R.Fonte]
+    $msg = "Instalar $($R.Nome)?`n`n$($R.Pacote)  ·  $origem$(if ($R.Versao) { "  ·  versão $($R.Versao)" })"
+    if ($R.Fonte -eq 'choco') { $msg += "`n`nSe o Chocolatey não estiver no PC, é instalado antes (instalador oficial)." }
+    if ((Confirm-KGui $msg 'Pacotes') -ne 'Yes') { return }
+    $id = if ($R.NaLista) { $R.NaLista.Id } else { "$($R.Fonte):$($R.Pacote)" }
+    $avulso = if ($R.NaLista) { $null } else { @{ Nome = $R.Nome; Pacote = $R.Pacote; Fonte = $R.Fonte; Site = "$($R.Site)" } }
+    Start-KTarefaGui "Instalando $($R.Nome)" -Fila Instalador -Parametros @{ Id = $id; Avulso = $avulso } -Script {
+        param($Id, $Avulso)
+        Write-KLog 'Pacotes' Titulo
+        Invoke-KProgramas -Instalar @($Id) -Avulsos @($Avulso)
+        @(Get-KSituacaoProgramas)
+    } -AoConcluir {
+        param($res)
+        if ($res) { Update-KListaPacotes @($res) }
+        $script:KApps = $null   # a página Programas relê ao entrar
+        if ($script:KBuscaPacotes -and $script:KUi.ScrPacBusca.Visibility -eq 'Visible') { Show-KBuscaPacotes }
+    }
+}
+
+function Find-KPacoteGui([string]$Linha) {
+    $u = $script:KUi
+    $t = if ($Linha) { $Linha } else { $u.TxtPacLinha.Text.Trim() }
+    if (-not $t) { Set-KStatus 'Digite o nome do programa'; return }
+    # Nome solto: procura nos dois gerenciadores e lista os resultados
+    if (-not $Linha -and $t -notmatch '^(winget|choco|cinst)(\.exe)?\s') {
+        $script:KBuscaTexto = $t
+        $u.PnlPacResultado.Visibility = 'Collapsed'; $u.BtnPacSalvar.Visibility = 'Collapsed'; $u.BtnPacCancelar.Content = 'Fechar'
+        $u.TxtPacBuscaResumo.Text = "Procurando `"$t`" no winget e no Chocolatey…"; $u.TxtPacBuscaResumo.Visibility = 'Visible'
+        $u.ScrPacBusca.Visibility = 'Collapsed'
+        Start-KTarefaGui 'Procurando pacotes' -Parametros @{ Texto = $t } -Script {
+            param($Texto)
+            $res = @(Search-KPacotes $Texto)
+            Save-KIconesSites @($res | ForEach-Object { Get-KDominio $_.Site } | Where-Object { $_ })
+            $res
+        } -AoConcluir {
+            param($res)
+            $script:KBuscaPacotes = @($res | Where-Object { $_ -and $_.PSObject.Properties['Pacote'] })
+            Show-KBuscaPacotes
+        }
+        return
+    }
+    # Linha do winget/Chocolatey (ou "Pôr na lista" de um resultado): pacote exato, vai pro formulário
+    $u.PnlPacResultado.Visibility = 'Collapsed'
     Start-KTarefaGui 'Buscando pacote' -Parametros @{ Texto = $t } -Script {
         param($Texto)
         $achados = @(Find-KPacote $Texto)
@@ -202,10 +340,12 @@ function Save-KPacoteGui {
     $r = @($script:KFilaPacotes)[0]
     $cat = Get-KCategoriaEscolhida
     if (-not $r -or -not $cat) { return }
-    Add-KPacotePersonalizado -Pacote $r.Pacote -Fonte $r.Fonte -Nome $u.TxtPacNome.Text.Trim() -Descricao "$($r.Descricao)" -Categoria $cat -Site "$($r.Site)" | Out-Null
+    $novo = Add-KPacotePersonalizado -Pacote $r.Pacote -Fonte $r.Fonte -Nome $u.TxtPacNome.Text.Trim() -Descricao "$($r.Descricao)" -Categoria $cat -Site "$($r.Site)"
+    # O resultado da busca passa a aparecer como "já está na lista"
+    foreach ($b in @($script:KBuscaPacotes | Where-Object { $_.Pacote -eq $r.Pacote -and $_.Fonte -eq $r.Fonte })) { $b.NaLista = [pscustomobject]@{ Id = $novo } }
     $script:KFilaPacotes = @($script:KFilaPacotes | Select-Object -Skip 1)
     $script:KEditor = $null
-    if ($script:KFilaPacotes) { Show-KPacoteAchado } else { Hide-KAdicionarPacote }
+    if ($script:KFilaPacotes) { Show-KPacoteAchado } else { Hide-KFormPacote }
     Start-KCarregarPacotes   # relê a situação (o novo pode já estar instalado)
 }
 
@@ -264,10 +404,13 @@ function Initialize-KPaginaPacotes {
     $ui.BtnPacAdicionar.Add_Click({
         $u = $script:KUi
         if ($u.PnlAddPacote.Visibility -eq 'Visible') { Hide-KAdicionarPacote; return }
-        $u.PnlAddPacote.Visibility = 'Visible'
-        $u.TxtPacLinha.Focus() | Out-Null
+        Open-KBuscaPacotes $u.TxtBuscaPac.Text.Trim()
     })
-    $ui.BtnPacCancelar.Add_Click({ Hide-KAdicionarPacote })
+    $ui.BtnPacCancelar.Add_Click({ if ($script:KUi.PnlPacResultado.Visibility -eq 'Visible') { Hide-KFormPacote } else { Hide-KAdicionarPacote } })
+    $ui.TxtBuscaPac.Add_KeyDown({
+        param($s, $e)
+        if ($e.Key -eq 'Return' -and $s.Text.Trim()) { Open-KBuscaPacotes $s.Text.Trim() }
+    })
     $ui.BtnPacBuscar.Add_Click({ Find-KPacoteGui })
     $ui.TxtPacLinha.Add_KeyDown({
         param($s, $e)

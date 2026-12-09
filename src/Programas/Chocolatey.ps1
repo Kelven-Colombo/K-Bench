@@ -60,3 +60,23 @@ function Get-KInfoChoco([string]$Id) {
         }
     } catch { Write-KLog "Chocolatey: $($_.Exception.Message)" Detalhe; $null }
 }
+
+# Busca pelo nome na API pública do Chocolatey (ordem de relevância do próprio site)
+function Search-KChoco([string]$Texto, [int]$Max = 10) {
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $ProgressPreference = 'SilentlyContinue'
+        $q = [uri]::EscapeDataString("'$($Texto -replace "'", "''")'")
+        $r = Invoke-WebRequest "https://community.chocolatey.org/api/v2/Search()?searchTerm=$q&targetFramework=''&includePrerelease=false&`$filter=IsLatestVersion&`$top=$Max" -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop
+        [xml]$x = $r.Content
+        foreach ($e in @($x.feed.entry)) {
+            if (-not $e) { continue }
+            $p = $e.properties
+            $desc = "$($p.Summary)".Trim()
+            if (-not $desc) { $desc = (("$($p.Description)" -split '(?<=\.)\s|\r?\n')[0]).Trim() }
+            $id = if ($e.title -is [string]) { $e.title } else { "$($e.title.'#text')" }
+            [pscustomobject]@{ Nome = $(if ("$($p.Title)".Trim()) { "$($p.Title)".Trim() } else { $id }); Id = $id; Versao = "$($p.Version)"; Fonte = 'choco'
+                               Descricao = $desc; Site = "$($p.ProjectUrl)".Trim(); Downloads = [int]"0$($p.DownloadCount.'#text')" }
+        }
+    } catch { Write-KLog "Chocolatey: $($_.Exception.Message)" Detalhe }
+}

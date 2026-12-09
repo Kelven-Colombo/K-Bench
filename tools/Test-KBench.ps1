@@ -100,6 +100,22 @@ Test-Passo 'Drivers: o mais novo pela data e pela versão' {
     "$($casos.Count) casos"
 }
 
+Test-Passo 'Pacotes: lê o resultado do winget search' {
+    $linhas = @(
+        'Nome                 ID                             Versão       Correspondência           Origem'
+        '--------------------------------------------------------------------------------------------------'
+        'Obsidian             Obsidian.Obsidian              1.15.1                                 winget'
+        'Slogs Obsidian Drive Dimohy.SlogsObsidianDrive      0.1.1        Tag: obsidian             winget'
+        'Obsidian Island      9NBDTWDQG5GH                   Unknown                                msstore'
+        'Nome cortado…        Fulano.IdMuitoComprido…        1.0                                    winget'
+    )
+    $r = @(ConvertFrom-KBuscaWinget $linhas)
+    if ($r.Count -ne 3) { throw "$($r.Count) resultados (esperava 3: o de Id cortado fica de fora)" }
+    if ($r[1].Nome -ne 'Slogs Obsidian Drive' -or $r[1].Id -ne 'Dimohy.SlogsObsidianDrive' -or $r[1].Versao -ne '0.1.1' -or $r[1].Fonte -ne 'winget') { throw "linha 2 errada: $($r[1] | Out-String)" }
+    if ($r[2].Fonte -ne 'msstore' -or $r[2].Versao) { throw 'Microsoft Store: versão Unknown deveria ficar vazia' }
+    "$($r.Count) pacotes lidos"
+}
+
 Test-Passo 'Impressoras: modelo pelo nome' {
     $casos = @{ 'EPSON L6170 Series' = 'EpsonL6171'; 'EPSON L4150 Series' = 'EpsonL4150'; 'EPSON3A1B2C (L6170 Series)' = 'EpsonL6171'
                 'EPSON L3251 Series' = 'EpsonL3250'; 'EPSON L41500 Series' = $null; 'HP LaserJet 1020' = $null }

@@ -104,6 +104,9 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
   Dá pra tirar qualquer pacote da lista (os padrão ficam ocultos e voltam em "Mostrar ocultos") e adicionar outro
   colando a linha do winget ou do Chocolatey: o K-Bench lê nome, descrição e site, sugere a categoria e deixa trocar.
   Fica em `estado\pacotes.json`. Chocolatey é instalado pelo instalador oficial só quando um pacote dele é usado.
+  **Procurar na internet** (botão, ou Enter no filtro): busca pelo nome no winget (com a Microsoft Store) e na API do
+  Chocolatey, lista os resultados separados por gerenciador e deixa **Instalar** direto (sem pôr na lista) ou **Pôr na
+  lista** (vai pro formulário de categoria). Resultado que já está na lista aparece marcado. (v1.4.0)
 - Progresso real: etapas aninhadas ("Instalando: Chrome (2 de 4)") + o % que winget, DISM, SFC e downloads mostram;
   aparece na barra, com número, e no ícone da barra de tarefas.
 - Velocidade: runspaces abertos uma vez e reaproveitados; listas carregam em segundo plano ao abrir a janela;

@@ -113,7 +113,18 @@ function Install-KPrograma {
             # Pra máquina toda (vale pra todas as contas e o admin consegue desinstalar depois);
             # se o pacote só tem instalador por usuário, instala assim mesmo
             $r = Invoke-KWinget install $pk $p.Fonte -Escopo machine -Custom $p.Custom -Override $p.Override
-            if ($r.Resultado -eq 'SemInstalador') { Write-KLog "$pk só instala por usuário" Detalhe; $r = Invoke-KWinget install $pk $p.Fonte -Custom $p.Custom -Override $p.Override }
+            if ($r.Resultado -in 'SemInstalador', 'NaoSuporta') {
+                Write-KLog "$pk não instala pra máquina toda: instalando pro usuário" Detalhe
+                $r = Invoke-KWinget install $pk $p.Fonte -Custom $p.Custom -Override $p.Override
+            }
+            # Instalador que recusa administrador (ou que só aceita a conta do usuário): roda como o usuário logado, sem elevação
+            if ($r.Resultado -in 'RecusaAdmin', 'NaoSuporta' -and (Test-KAdmin)) {
+                Write-KLog "$pk não instala como administrador: instalando como o usuário logado" Detalhe
+                $arg = @('install', '--id', "`"$pk`"", '--exact', '--source', $p.Fonte)
+                if ($p.Override) { $arg += '--override', "`"$($p.Override)`"" } elseif ($p.Custom) { $arg += '--custom', "`"$($p.Custom)`"" }
+                $u = Invoke-KWingetComoUsuario ($arg + @('--silent', '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements'))
+                if ($u) { $r = $u }
+            }
         } else { $r = Invoke-KWinget install $pk $p.Fonte }
         switch ($r.Resultado) {
             { $_ -in 'OK', 'JaInstalado', 'Atual' } { break }

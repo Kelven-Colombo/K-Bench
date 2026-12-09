@@ -51,6 +51,8 @@ function Get-KCodigoWinget([int]$Codigo) {
         '0x8A150014' { 'NaoEncontrado' }  # desinstalar algo que não está instalado
         '0x8A150010' { 'SemInstalador' }  # não há instalador pro escopo pedido (ex.: só existe por usuário)
         '0x8A15007D' { 'EscopoUsuario' }  # instalado só pro usuário: admin não consegue mexer
+        '0x8A150113' { 'NaoSuporta' }     # "a configuração do sistema não suporta": em geral, MSIX pedido pra máquina toda
+        '0x8A150056' { 'RecusaAdmin' }    # o instalador não roda como administrador (ex.: Spotify)
         default      { 'Erro' }
     }
     [pscustomobject]@{ Resultado = $r; Hex = $hex }

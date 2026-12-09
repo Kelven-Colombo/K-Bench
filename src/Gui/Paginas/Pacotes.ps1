@@ -234,7 +234,9 @@ function Show-KBuscaPacotes {
             $nm = New-Object Windows.Controls.TextBlock
             $nm.Text = $r.Nome; $nm.FontWeight = 'SemiBold'; $nm.Margin = '0,0,8,2'; $nm.VerticalAlignment = 'Center'
             [void]$l1.Children.Add($nm)
+            if ($r.Recomendado) { [void]$l1.Children.Add((New-KPilula 'Recomendado' 'Ok')) }
             [void]$l1.Children.Add((New-KPilula $origem[$r.Fonte] 'Neutro'))
+            foreach ($a in @($r.Avisos)) { if ($a) { [void]$l1.Children.Add((New-KPilula $a 'Atencao')) } }
             if ($sit -and $sit.Instalado) { [void]$l1.Children.Add((New-KPilula 'Instalado' 'Ok')) }
             elseif ($r.NaLista) { [void]$l1.Children.Add((New-KPilula 'Já está na lista' 'Marca')) }
             [void]$sp.Children.Add($l1)

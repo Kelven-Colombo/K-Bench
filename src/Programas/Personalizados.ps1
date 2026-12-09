@@ -138,15 +138,63 @@ function Search-KPacotes([string]$Texto, [int]$Max = 12) {
     $t = "$Texto".Trim()
     if (-not $t) { return }
     $lista = @(Get-KProgramas)
-    $res = @(@(Search-KWinget $t | Select-Object -First $Max) + @(Search-KChoco $t $Max))
-    foreach ($r in $res) {
+    # O winget devolve até ~50 e nem sempre o principal vem antes (Firefox vem depois dos idiomas): pega todos e corta depois de ordenar
+    $res = @(@(Search-KWinget $t) + @(Search-KChoco $t $Max))
+    $saida = foreach ($r in $res) {
         $na = $lista | Where-Object { @($_.Pacote -split ',') -contains $r.Id -and $_.Fonte -eq $r.Fonte } | Select-Object -First 1
+        $n = Get-KNotaPacote $t $r
         [pscustomobject]@{
             Nome = $r.Nome; Pacote = $r.Id; Fonte = $r.Fonte; Versao = $r.Versao
             Descricao = $(if ($r.PSObject.Properties['Descricao']) { $r.Descricao }); Site = $(if ($r.PSObject.Properties['Site']) { $r.Site })
-            NaLista = $na
+            NaLista = $na; Nota = $n.Nota; Avisos = $n.Avisos; Recomendado = $false
+            Downloads = $(if ($r.PSObject.Properties['Downloads']) { $r.Downloads } else { 0 })
         }
     }
+    # Cada gerenciador em ordem do mais recomendado; o melhor de todos (winget primeiro, se for bom) leva a pílula
+    $saida = @(@($saida | Where-Object Fonte -ne 'choco' | Sort-Object @{ e = 'Nota'; Descending = $true } | Select-Object -First $Max) +
+               @($saida | Where-Object Fonte -eq 'choco' | Sort-Object @{ e = 'Nota'; Descending = $true }, @{ e = 'Downloads'; Descending = $true }))
+    $melhor = $saida | Where-Object { $_.Nota -ge 50 -and -not $_.Avisos } | Sort-Object @{ e = { $_.Nota + $(if ($_.Fonte -ne 'choco') { 15 } else { 0 }) }; Descending = $true } | Select-Object -First 1
+    if ($melhor) { $melhor.Recomendado = $true }
+    $saida
+}
+
+# Nota do resultado pra ordenar: quanto o nome e o Id batem com o que foi buscado,
+# menos variantes que quase nunca são as certas (versão chinesa, beta, portátil, outro idioma, achado só pela marca).
+function Get-KNotaPacote([string]$Busca, $R) {
+    $limpa = { param($x) ("$x".ToLower() -replace '[^a-z0-9]', '') }
+    $q = & $limpa $Busca
+    $nome = & $limpa ($R.Nome -replace '\s*\([^)]*\)\s*$', '')
+    $segs = @("$($R.Id)" -split '\.')
+    $nota = 0; $avisos = @()
+    if ($nome -eq $q) { $nota += 50 } elseif ($nome.StartsWith($q)) { $nota += 25 } elseif ($nome.Contains($q)) { $nota += 10 }
+    if ($R.Fonte -eq 'choco') {
+        $id = & $limpa $R.Id
+        if ($id -eq $q) { $nota += 40 } elseif ($id.StartsWith($q)) { $nota += 15 }
+    } elseif ($R.Fonte -eq 'winget' -and $segs.Count -ge 2) {
+        # Fabricante.Programa: "Canva.Canva", "Mozilla.Firefox", "VideoLAN.VLC"
+        $fab = & $limpa $segs[0]; $prog = & $limpa $segs[1]
+        if ($prog -eq $q) { $nota += 30 }
+        if ($fab -eq $q) { $nota += 20 }
+        if ($fab -eq $prog) { $nota += 10 }
+        if ($segs.Count -eq 2) { $nota += 5 }   # o pacote "principal", sem sufixo
+    }
+    # Como o winget achou: pelo apelido oficial (Moniker: firefox) é bom sinal; só por uma marca (Tag) é app de terceiro
+    if ($R.PSObject.Properties['Correspondencia']) {
+        if ($R.Correspondencia -match "^(Moniker|Apelido):\s*$([regex]::Escape($Busca.Trim()))$") { $nota += 20 }
+        elseif ($R.Correspondencia -match '^(Tag|Marca)') { $nota -= 20 }
+    }
+    $texto = " $($R.Id) $($R.Nome) "
+    if ($texto -match '(?i)\.(CN|China)\b|\((China|CN)\)|\bChina\b') { $nota -= 45; $avisos += 'Versão chinesa' }
+    elseif ($R.Fonte -eq 'winget' -and $segs.Count -ge 3 -and $segs[-1] -match '^[a-z]{2,3}(-[A-Za-z]{2,8})?$') {
+        # Pacote por idioma (Mozilla.Firefox.pt-BR): o em português é o certo pro Brasil
+        if ($segs[-1] -match '^pt-BR$') { $nota += 10 } else { $nota -= 25; $avisos += 'Outro idioma' }
+    }
+    elseif ($R.Fonte -eq 'winget' -and $segs.Count -ge 3) { $nota -= 10 }   # variante (ESR, MSIX, Nightly…): o principal vem antes
+    if ($texto -match '(?i)\b(beta|preview|nightly|insiders?|canary|alpha|dev|developer edition|rc)\b') { $nota -= 30; $avisos += 'Beta / teste' }
+    if ($texto -match '(?i)\bportable\b|port[aá]til') { $nota -= 10; $avisos += 'Portátil' }
+    if ($texto -match '(?i)\bdeprecated\b') { $nota -= 60; $avisos += 'Descontinuado' }
+    if ($R.Fonte -eq 'msstore') { $nota -= 5 }
+    @{ Nota = $nota; Avisos = $avisos }
 }
 
 # Linha de instalação equivalente (pra "Pôr na lista", que busca os dados completos do pacote)

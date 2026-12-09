@@ -116,6 +116,23 @@ Test-Passo 'Pacotes: lê o resultado do winget search' {
     "$($r.Count) pacotes lidos"
 }
 
+Test-Passo 'Pacotes: o oficial vem antes das variantes' {
+    $p = { param($id, $nome, $fonte = 'winget', $corr) [pscustomobject]@{ Id = $id; Nome = $nome; Fonte = $fonte; Correspondencia = $corr } }
+    $casos = @(
+        , @('canva', (& $p 'Canva.Canva' 'Canva'), (& $p 'Canva.Canva.CN' 'Canva'))
+        , @('canva', (& $p 'Canva.Canva' 'Canva'), (& $p 'XP8K17RNMM8MTN' 'Canva' 'msstore'))
+        , @('vlc', (& $p 'VideoLAN.VLC' 'VLC media player' 'winget' 'Moniker: vlc'), (& $p 'VideoLAN.VLC.Nightly' 'VLC media player (Nightly)'))
+        , @('firefox', (& $p 'Mozilla.Firefox.pt-BR' 'Mozilla Firefox (pt-BR)' 'winget' 'Moniker: firefox'), (& $p 'Mozilla.Firefox.be' 'Mozilla Firefox (be)' 'winget' 'Moniker: firefox'))
+        , @('spotify', (& $p 'Spotify.Spotify' 'Spotify'), (& $p 'KRTirtho.Spotube' 'Spotube' 'winget' 'Tag: spotify'))
+    )
+    foreach ($c in $casos) {
+        $a = Get-KNotaPacote $c[0] $c[1]; $b = Get-KNotaPacote $c[0] $c[2]
+        if ($a.Nota -le $b.Nota) { throw "$($c[0]): $($c[1].Id) ($($a.Nota)) deveria vir antes de $($c[2].Id) ($($b.Nota))" }
+    }
+    if ((Get-KNotaPacote 'canva' (& $p 'Canva.Canva.CN' 'Canva')).Avisos -notcontains 'Versão chinesa') { throw 'Canva.Canva.CN sem o aviso de versão chinesa' }
+    "$($casos.Count) casos"
+}
+
 Test-Passo 'Impressoras: modelo pelo nome' {
     $casos = @{ 'EPSON L6170 Series' = 'EpsonL6171'; 'EPSON L4150 Series' = 'EpsonL4150'; 'EPSON3A1B2C (L6170 Series)' = 'EpsonL6171'
                 'EPSON L3251 Series' = 'EpsonL3250'; 'EPSON L41500 Series' = $null; 'HP LaserJet 1020' = $null }

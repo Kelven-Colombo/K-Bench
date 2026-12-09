@@ -318,12 +318,25 @@ Get-Content -LiteralPath $Arq -Wait -Tail 80 -Encoding UTF8 | ForEach-Object {
     try {
         New-Item -ItemType Directory (Split-Path $scr) -Force | Out-Null
         [IO.File]::WriteAllText($scr, $cod, (New-Object Text.UTF8Encoding $true))
-        $script:KTerminal = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$scr`"", '-Arq', "`"$($script:KAoVivoArq)`"" -PassThru
+        $arg = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$scr`"", '-Arq', "`"$($script:KAoVivoArq)`"")
+        if ($Agora) {
+            # O usuário ligou a opção: abre na frente
+            $script:KTerminal = Start-Process powershell.exe -ArgumentList $arg -PassThru
+        } else {
+            # Aberto por uma tarefa: fica minimizado na barra de tarefas, sem cobrir a janela.
+            # Pelo conhost, porque o Terminal do Windows (padrão no 11) ignora o "minimizado".
+            $script:KTerminal = Start-Process "$env:SystemRoot\System32\conhost.exe" -ArgumentList (@('powershell.exe') + $arg) -WindowStyle Minimized -PassThru
+            try { [void]$ui.Janela.Activate() } catch {}
+        }
     } catch { Write-KLog "Não deu pra abrir o terminal ao vivo: $($_.Exception.Message)" Aviso }
 }
 
 function Close-KTerminalAoVivo {
-    if ($script:KTerminal -and -not $script:KTerminal.HasExited) { try { $script:KTerminal.Kill() } catch {} }
+    if ($script:KTerminal -and -not $script:KTerminal.HasExited) {
+        # Aberto pelo conhost: o PowerShell é filho dele e não fecha sozinho
+        try { Get-CimInstance Win32_Process -Filter "ParentProcessId=$($script:KTerminal.Id)" -ErrorAction Stop | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch {}
+        try { $script:KTerminal.Kill() } catch {}
+    }
     $script:KTerminal = $null
 }
 

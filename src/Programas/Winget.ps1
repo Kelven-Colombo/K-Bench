@@ -175,6 +175,7 @@ function ConvertFrom-KBuscaWinget([string[]]$Linhas) {
             [pscustomobject]@{
                 Nome = $l.Substring(0, $ini[1]).Trim().TrimEnd('…'); Id = $id
                 Versao = $(if ($resto[0] -notin 'Unknown', 'Desconhecido') { $resto[0] }); Fonte = $resto[-1]
+                Correspondencia = $(if ($resto.Count -gt 2) { $resto[1..($resto.Count - 2)] -join ' ' })   # "Tag: x": achou pela marca, não pelo nome
             }
         }
         return

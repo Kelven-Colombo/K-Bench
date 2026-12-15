@@ -1173,12 +1173,12 @@
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,16">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-            <Button Name="BtnImpProcurar" Content="Procurar na rede" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
+            <Button Name="BtnImpProcurar" Content="Procurar impressoras" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
             <Button Name="BtnImpAdicionar" Content="Adicionar selecionadas"/>
           </StackPanel>
           <StackPanel>
             <TextBlock Text="Impressoras" Style="{StaticResource TituloPagina}"/>
-            <TextBlock Name="TxtResumoImp" Text="Acha as impressoras da rede, baixa o driver oficial e configura pelo nome (o IP pode mudar à vontade)." Style="{StaticResource SubPagina}"/>
+            <TextBlock Name="TxtResumoImp" Text="Acha as impressoras no USB e na rede, instala o driver oficial e configura pelo nome (o IP pode mudar à vontade)." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
         <DockPanel Grid.Row="1" Margin="0,0,0,14" LastChildFill="False">
@@ -1191,11 +1191,11 @@
           <StackPanel>
             <DockPanel>
               <StackPanel Name="BarSelImp" Orientation="Horizontal" Margin="0,0,0,6" DockPanel.Dock="Right" VerticalAlignment="Bottom"/>
-              <TextBlock Text="NA REDE" Style="{StaticResource Secao}" VerticalAlignment="Bottom"/>
+              <TextBlock Text="ACHADAS (USB E REDE)" Style="{StaticResource Secao}" VerticalAlignment="Bottom"/>
             </DockPanel>
             <Border Style="{StaticResource Cartao}" Padding="16,4" Margin="0,0,0,18">
               <StackPanel Name="PnlImpAchadas">
-                <TextBlock Text="Clique em Procurar na rede (leva uns 5 segundos)." Foreground="{DynamicResource Texto2}" Margin="0,10"/>
+                <TextBlock Text="Clique em Procurar impressoras (USB e rede, leva uns 5 segundos)." Foreground="{DynamicResource Texto2}" Margin="0,10"/>
               </StackPanel>
             </Border>
             <TextBlock Text="INSTALADAS NESTE PC" Style="{StaticResource Secao}"/>

@@ -209,6 +209,13 @@ Marcas mais frequentes: Samsung, Acer, Positivo, Lenovo, montados. Máquina de t
   Epson já configurada só com o driver ou na porta `KB_*` ganha a pílula "Sem o software da Epson" e o botão
   "Software da Epson", que roda o instalador e troca a fila antiga pela nova com o mesmo nome (e padrão, se era).
   Software completo = desinstalador com `/P:"EPSON <modelo> Series"` no registro (o nome muda com o idioma).
+  **USB primeiro (v1.4.3).** "Procurar impressoras" acha as do USB (dispositivos `USBPRINT\*` presentes, com ou sem
+  driver; modelo pelo nome do dispositivo) e as da rede, com as do USB no topo. Ao adicionar, as do USB vão primeiro:
+  sem o software da Epson, abre o assistente dela (escolher USB); com o driver já no PC, `pnputil /scan-devices` e o
+  Windows cria a fila sozinho, que o K-Bench renomeia. Depois as da rede do mesmo modelo **reaproveitam** o software
+  sem assistente: o K-Bench cria a porta EpsonNet Print igual à do instalador (registro em
+  `Monitors\EpsonNet Print Port\Ports\EP<fim do MAC>:<MODELO> SERIES`, PrinterAddressType 4 = acha pelo nome, LPR 515,
+  e reinicia o spooler, porque o monitor só lê as portas ao iniciar) e põe a impressora no driver da Epson.
   Pré-instalar driver pelo perfil continua silencioso: só o INF que o instalador da Epson usa (`INFNAME` do
   `EPSETUP10.EIF`; o pacote traz o mesmo driver em 3 INFs) e o utilitário USB com `/install`.
 - Catálogo: L3250 (L3251), L4150, L4160 e L6171 (o INF chama de "EPSON L6170 Series"; driver da Epson América Latina).

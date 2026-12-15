@@ -154,7 +154,7 @@ if ($ListarPerfis) {
     Get-KPerfis | ForEach-Object { Write-KLog ("{0,-10} {1,-14} {2}" -f $_.Id, $_.Nome, (Get-KResumoPerfil $_)) }
 }
 if ($ProcurarImpressoras) {
-    Find-KImpressorasRede | Format-Table Modelo, Ip, Host, Mac, Driver, InstaladaComo -AutoSize | Out-String -Width 220 | Write-Host
+    Find-KImpressoras | Format-Table Conexao, Modelo, Ip, Host, Mac, Driver, InstaladaComo -AutoSize | Out-String -Width 220 | Write-Host
 }
 if ($Drivers -or $AtualizarDrivers) {
     Write-KLog 'Drivers' Titulo

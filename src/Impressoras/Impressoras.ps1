@@ -419,6 +419,114 @@ function Remove-KImpressora {
 }
 
 # ── Procurar na rede ───────────────────────────────────────────
+# ── USB ────────────────────────────────────────────────────────
+# Impressoras ligadas no USB agora (com ou sem driver). O Windows cria um dispositivo USBPRINT\<fabricante+modelo><4 hex>
+# assim que o cabo entra, mesmo sem driver; com o driver no PC, ele mesmo cria a fila na porta USB00x.
+function Find-KImpressorasUsb {
+    $devs = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USBPRINT\*' })
+    if (-not $devs) { Write-KLog 'Nenhuma impressora no USB' Detalhe; return }
+    $naUsb = @(Get-Printer -ErrorAction SilentlyContinue | Where-Object { $_.PortName -like 'USB*' })
+    foreach ($d in $devs) {
+        $id = ($d.InstanceId -split '\\')[1] -replace '[0-9A-F]{4}$', '' -replace '_', ' '      # "EPSONL3250 SERIES"
+        $cat = $null
+        foreach ($n in @($d.FriendlyName, $id)) { if ($n -and -not $cat) { $cat = Get-KModeloPorNome $n } }
+        $modelo = if ($cat) { $cat.Modelo } elseif ($d.FriendlyName) { $d.FriendlyName } else { $id }
+        $ja = @($naUsb | Where-Object { $_.DriverName -eq $modelo -or ($cat -and (Get-KModeloPorNome $_.DriverName).Id -eq $cat.Id) })
+        Write-KLog "USB: $modelo ($($d.Status))$(if ($ja) { " já configurada como $(($ja | ForEach-Object Name) -join ', ')" })" Detalhe
+        [pscustomobject]@{
+            Conexao = 'USB'; Dispositivo = $d.InstanceId
+            Ip = ''; Mac = ''; Modelo = $modelo; ModeloFonte = 'USB'; NomeWsd = ''; Host = ''; HostFixo = $false
+            Nome = "$modelo (USB)"
+            Driver = $(if ($cat) { 'Oficial' } elseif ($d.Status -eq 'OK' -or (Get-PrinterDriver -Name $modelo -ErrorAction SilentlyContinue)) { 'Já no PC' } else { 'Sem driver' })
+            Raw = $false; Lpr = $false
+            Instalada = [bool]$ja; InstaladaComo = (@($ja | ForEach-Object Name) -join ', ')
+        }
+    }
+}
+
+# Procura tudo: USB primeiro (é onde o driver se instala direito, pelo assistente do fabricante), depois a rede
+function Find-KImpressoras {
+    param([int]$EsperaMs = 2500)
+    @(Find-KImpressorasUsb) + @(Find-KImpressorasRede -EsperaMs $EsperaMs) | Where-Object { $_ }
+}
+
+# Põe uma impressora achada (USB ou rede), cada uma pelo seu caminho
+function Add-KImpressora {
+    param([Parameter(Mandatory)]$Impressora, [string]$Nome, [bool]$Scanner = $true)
+    if ($Impressora.Conexao -eq 'USB') { Add-KImpressoraUsb $Impressora -Nome $Nome -Scanner $Scanner }
+    else { Add-KImpressoraRede $Impressora -Nome $Nome -Scanner $Scanner }
+}
+
+function Add-KImpressoraUsb {
+    param([Parameter(Mandatory)]$Impressora, [string]$Nome, [bool]$Scanner = $true)
+    $i = $Impressora
+    if (-not $Nome) { $Nome = $i.Nome }
+    Write-KLog "Adicionando $Nome ($($i.Modelo) no USB)" Info
+    $cat = Get-KModeloPorNome $i.Modelo
+    $antes = @(Get-Printer -ErrorAction SilentlyContinue | ForEach-Object Name)
+    if ($cat -and $cat.Assinante -eq 'Epson' -and -not (Test-KEpsonCompleto $cat.Modelo)) {
+        Write-KLog "No assistente da Epson, escolha a conexão USB" Info
+        try { $criada = Install-KEpsonOficial $cat -Nome $Nome } catch { Write-KLog "Instalador da Epson: $($_.Exception.Message)" Erro; return $false }
+        if ($null -eq $criada) { return $false }
+        if ($criada) {
+            Set-Printer -Name $criada -Comment "Modelo: $($i.Modelo)" -ErrorAction SilentlyContinue
+            if ($Scanner) { Install-KScannerImpressora $i.Modelo | Out-Null }
+            return $true
+        }
+    } elseif ($cat) {
+        if (-not (Install-KDriverImpressora $cat.Modelo -Ipp $false)) { return $false }
+    }
+    # Driver no PC: o Windows cria a fila sozinho; manda ele olhar o USB de novo (a impressora pode ter entrado antes do driver)
+    Invoke-KNativo "$env:SystemRoot\System32\pnputil.exe" @('/scan-devices') -SemLog | Out-Null
+    $limite = (Get-Date).AddSeconds(40)
+    do {
+        Start-Sleep -Seconds 2
+        $nova = Get-Printer -ErrorAction SilentlyContinue | Where-Object {
+            $_.PortName -like 'USB*' -and ($_.Name -notin $antes -or $_.Name -in @($i.InstaladaComo -split ', ')) -and
+            ($_.DriverName -eq $i.Modelo -or ($cat -and $_.DriverName -eq $cat.Modelo)) } | Select-Object -First 1
+    } while (-not $nova -and (Get-Date) -lt $limite)
+    if (-not $nova) {
+        Write-KLog "$Nome`: o Windows não criou a impressora no USB. Tire e ponha o cabo de novo (com a impressora ligada) e clique em Procurar." Aviso
+        return $false
+    }
+    $final = $nova.Name
+    if ($Nome -ne $final -and -not (Get-Printer -Name $Nome -ErrorAction SilentlyContinue)) { if (Rename-KImpressora $final $Nome) { $final = $Nome } }
+    Set-Printer -Name $final -Comment "Modelo: $($i.Modelo)" -ErrorAction SilentlyContinue
+    Write-KLog "$final pronta no USB" OK
+    if ($Scanner -and $cat) { Install-KScannerImpressora $i.Modelo | Out-Null }
+    $true
+}
+
+# Porta EpsonNet Print (a mesma que o instalador da Epson cria): acha a impressora pelo nome dela (EP + fim do MAC),
+# então segue funcionando quando o IP muda. Só existe com o EpsonNet Print instalado (vem no instalador da Epson).
+# O monitor só lê as portas ao iniciar: grava no registro e reinicia o spooler.
+function Add-KPortaEpsonNet([string]$Mac, [string]$Modelo, [string]$Ip) {
+    $mon = 'HKLM:\SYSTEM\CurrentControlSet\Control\Print\Monitors\EpsonNet Print Port'
+    if (-not (Test-Path "$mon\Ports") -or $Mac -notmatch '^[0-9A-F]{12}$') { return $null }
+    $fim = $Mac.Substring(6)
+    $nome = "EP$fim`:$(($Modelo -replace '^EPSON\s+', '').ToUpper())"      # "EP4878A0:L3250 SERIES"
+    if (Get-PrinterPort -Name $nome -ErrorAction SilentlyContinue) { return $nome }
+    $k = "$mon\Ports\$nome"
+    try {
+        New-Item -Path $k -Force -ErrorAction Stop | Out-Null
+        $valores = [ordered]@{ PrinterAddressType = 4; IpAddress = $Ip; SubnetMask = ''; MacAddress = $Mac; ProtocolID = 1; PrinterAddress = "EP$fim"
+                               QueueName = 'ENPQueue'; PortNumber = 515; PathName = ''; SupportIPP = 0 }
+        foreach ($v in $valores.GetEnumerator()) {
+            $tipo = if ($v.Value -is [int]) { 'DWord' } else { 'String' }
+            New-ItemProperty -Path $k -Name $v.Key -Value $v.Value -PropertyType $tipo -Force -ErrorAction Stop | Out-Null
+        }
+        Restart-Service Spooler -Force -ErrorAction Stop
+        $limite = (Get-Date).AddSeconds(20)
+        while (-not (Get-PrinterPort -Name $nome -ErrorAction SilentlyContinue) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 500 }
+        if (Get-PrinterPort -Name $nome -ErrorAction SilentlyContinue) { Write-KLog "Porta EpsonNet Print $nome criada" Detalhe; return $nome }
+        throw 'o EpsonNet Print não carregou a porta'
+    } catch {
+        Write-KLog "Porta EpsonNet Print: $($_.Exception.Message)" Aviso
+        Remove-Item -Path $k -Recurse -Force -ErrorAction SilentlyContinue
+        $null
+    }
+}
+
 function Find-KImpressorasRede {
     param([int]$EsperaMs = 2500)
     $meus = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
@@ -510,6 +618,19 @@ function Add-KImpressoraRede {
     if (-not $Nome) { $Nome = $i.Nome }
     Write-KLog "Adicionando $Nome ($($i.Modelo) em $($i.Host))" Info
     $cat = Get-KModeloPorNome $i.Modelo
+    # Software da Epson já no PC (de outra igual, ex.: a do USB): reaproveita o driver e cria a porta EpsonNet Print, sem assistente
+    if ($cat -and $cat.Assinante -eq 'Epson' -and (Test-KEpsonCompleto $cat.Modelo) -and (Get-PrinterDriver -Name $cat.Modelo -ErrorAction SilentlyContinue)) {
+        if (Get-Printer -Name $Nome -ErrorAction SilentlyContinue) { Write-KLog "Já existe uma impressora chamada $Nome" Aviso; return $true }
+        $porta = Add-KPortaEpsonNet $i.Mac $cat.Modelo $i.Ip
+        if ($porta) {
+            try {
+                Add-Printer -Name $Nome -DriverName $cat.Modelo -PortName $porta -Comment "Modelo: $($i.Modelo)" -ErrorAction Stop
+                Write-KLog "$Nome pronta (software da Epson que já estava no PC, porta EpsonNet Print)" OK
+                if ($Scanner) { Install-KScannerImpressora $i.Modelo | Out-Null }
+                return $true
+            } catch { Write-KLog "$Nome`: $($_.Exception.Message)" Erro }
+        }
+    }
     if ($cat -and $cat.Assinante -eq 'Epson') {
         try {
             $criada = Install-KEpsonOficial $cat -Nome $Nome

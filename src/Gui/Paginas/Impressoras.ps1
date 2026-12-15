@@ -124,6 +124,7 @@ function New-KLinhaImpressora($Imp, [bool]$Primeira) {
     $l1 = New-Object Windows.Controls.WrapPanel
     $tb.Margin = '0,0,8,4'
     [void]$l1.Children.Add($tb)
+    if ($Imp.Conexao -eq 'USB') { $pu = New-KPilula 'USB' 'Neutro'; $pu.VerticalAlignment = 'Center'; $pu.Margin = '0,0,6,4'; [void]$l1.Children.Add($pu) }
     if ($Imp.Driver -in 'Genérico (IPP)', 'Sem driver') {
         $pg = New-KPilula $(if ($Imp.Driver -eq 'Sem driver') { 'Sem driver' } else { 'Driver genérico' }) 'Atencao'
         $pg.ToolTip = 'Este modelo ainda não está no catálogo do K-Bench: imprime pelo driver genérico do Windows, sem nível de tinta nem scanner.'
@@ -133,9 +134,10 @@ function New-KLinhaImpressora($Imp, [bool]$Primeira) {
     [void]$sp.Children.Add($l1)
     $t2 = New-Object Windows.Controls.TextBlock
     $t2.TextWrapping = 'Wrap'; $t2.FontSize = 13; Set-KCor $t2 Foreground 'Texto2'
-    $t2.Text = "$($Imp.Modelo)  ·  $($Imp.Ip)$(if ($Imp.HostFixo) { "  ·  nome na rede $($Imp.Host)" } else { '  ·  sem nome na rede: vai pelo IP' })  ·  driver: $($Imp.Driver)" +
+    $t2.Text = if ($Imp.Conexao -eq 'USB') { "$($Imp.Modelo)  ·  no cabo USB deste PC  ·  driver: $($Imp.Driver)" + $(if ($Imp.Instalada) { "`nJá configurada: $($Imp.InstaladaComo)" } else { '' }) } else {
+               "$($Imp.Modelo)  ·  $($Imp.Ip)$(if ($Imp.HostFixo) { "  ·  nome na rede $($Imp.Host)" } else { '  ·  sem nome na rede: vai pelo IP' })  ·  driver: $($Imp.Driver)" +
                $(if ($Imp.NomeWsd -and $Imp.NomeWsd -ne $Imp.Modelo) { "`nNo Windows aparece como: $($Imp.NomeWsd)" } else { '' }) +
-               $(if ($Imp.Instalada) { "`nJá configurada: $($Imp.InstaladaComo)" } else { '' })
+               $(if ($Imp.Instalada) { "`nJá configurada: $($Imp.InstaladaComo)" } else { '' }) }
     [void]$sp.Children.Add($t2)
     $cb.Content = $sp
     $linha = New-Object Windows.Controls.Border
@@ -151,7 +153,7 @@ function Show-KImpressorasAchadas($Achadas) {
     $Achadas = @($Achadas | Where-Object { $_ })
     if (-not $Achadas) {
         $t = New-Object Windows.Controls.TextBlock
-        $t.Text = 'Nenhuma impressora encontrada. Confira se este PC está na mesma rede (Wi-Fi) das impressoras e se elas estão ligadas.'
+        $t.Text = 'Nenhuma impressora encontrada. Confira se ela está ligada e com o cabo USB no PC, ou na mesma rede (Wi-Fi) deste PC.'
         $t.TextWrapping = 'Wrap'; Set-KCor $t Foreground 'Texto2'; $t.Margin = '0,10'
         [void]$u.PnlImpAchadas.Children.Add($t)
         return
@@ -188,7 +190,8 @@ function Show-KImpressorasAchadas($Achadas) {
         [void]$u.PnlImpAchadas.Children.Add($bt)
         [void]$u.PnlImpAchadas.Children.Add($caixa)
     }
-    $u.TxtResumoImp.Text = "$($Achadas.Count) impressora(s) na rede  ·  $(@($Achadas | Where-Object Instalada).Count) já configurada(s) neste PC"
+    $nUsb = @($Achadas | Where-Object Conexao -eq 'USB').Count
+    $u.TxtResumoImp.Text = "$nUsb no USB  ·  $($Achadas.Count - $nUsb) na rede  ·  $(@($Achadas | Where-Object Instalada).Count) já configurada(s) neste PC"
 }
 
 function Initialize-KPaginaImpressoras {
@@ -198,21 +201,23 @@ function Initialize-KPaginaImpressoras {
     $ui.NavImpressoras.Add_Checked({ Update-KListaImpressorasInstaladas })
     $ui.BtnImpProcurar.Add_Click({
         $script:KUi.PnlImpAchadas.Children.Clear()
-        Start-KTarefaGui 'Procurando impressoras na rede' -Fila Impressoras -Script { @(Find-KImpressorasRede) } -AoConcluir {
+        Start-KTarefaGui 'Procurando impressoras (USB e rede)' -Fila Impressoras -Script { @(Find-KImpressoras) } -AoConcluir {
             param($res)
             Show-KImpressorasAchadas @($res)
         }
     })
     $ui.BtnImpAdicionar.Add_Click({
         $sel = @($script:KLinhasImp | Where-Object { $_.Interruptor.IsChecked } | ForEach-Object { @{ Imp = $_.Interruptor.Tag; Nome = $_.Nome.Text.Trim() } })
-        if (-not $sel) { Set-KStatus 'Marque ao menos uma impressora (Procurar na rede primeiro)'; return }
+        if (-not $sel) { Set-KStatus 'Marque ao menos uma impressora (Procurar impressoras primeiro)'; return }
         Start-KTarefaGui 'Adicionando impressoras' -Fila Impressoras -Parametros @{ Sel = $sel; Scanner = [bool]$script:KUi.ChkImpScanner.IsChecked } -Script {
             param($Sel, $Scanner)
             Write-KLog 'Impressoras' Titulo
             Start-KEtapas ($Sel.Count + 1) 'Impressoras'
-            foreach ($s in $Sel) { Step-KEtapa $s.Nome; Add-KImpressoraRede $s.Imp -Nome $s.Nome -Scanner $Scanner | Out-Null }
-            Step-KEtapa 'Conferindo a rede'
-            @(Find-KImpressorasRede)
+            # USB primeiro: o assistente do fabricante instala o driver completo e as da rede reaproveitam, sem assistente
+            $Sel = @($Sel | Sort-Object { if ($_.Imp.Conexao -eq 'USB') { 0 } else { 1 } })
+            foreach ($s in $Sel) { Step-KEtapa $s.Nome; Add-KImpressora $s.Imp -Nome $s.Nome -Scanner $Scanner | Out-Null }
+            Step-KEtapa 'Conferindo'
+            @(Find-KImpressoras)
             Stop-KEtapas
         } -AoConcluir {
             param($res)

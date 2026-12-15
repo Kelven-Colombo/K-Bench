@@ -13,6 +13,7 @@ function New-KLinhaInterruptor {
     $cb.Style = $script:KUi.Janela.FindResource('LinhaLista')
     $cb.Tag = $Tag
     $cb.IsChecked = $Ligado
+    $cb.Resources['KInicial'] = $Ligado   # o "padrão" da barra de seleção volta pra cá
     $sp = New-Object Windows.Controls.StackPanel
     $sp.VerticalAlignment = 'Center'
     $l1 = New-Object Windows.Controls.WrapPanel   # etiqueta desce pra linha de baixo se não couber
@@ -205,3 +206,47 @@ function Format-KListaCurta([string[]]$Itens, [int]$Max = 15) {
 }
 
 function Set-KStatus([string]$Texto) { $script:KUi.TxtStatus.Text = $Texto }
+
+# ── Barra padrão das listas de marcar ──────────────────────────
+# "Marcar tudo · Desmarcar tudo" (e, se houver, um botão que volta ao que o K-Bench sugeriu).
+# -Itens devolve os painéis com as linhas (ou uma DataGrid). Só mexe no que está habilitado e
+# aparecendo: respeita o filtro e não toca no que já está instalado/travado.
+function Get-KCaixasMarcar($Paineis, [bool]$MesmoEscondidas) {
+    $fila = New-Object System.Collections.Generic.Queue[object]
+    foreach ($p in @($Paineis)) { if ($p) { $fila.Enqueue($p) } }
+    while ($fila.Count) {
+        $n = $fila.Dequeue()
+        if ($n -is [Windows.Controls.CheckBox]) { if ($n.IsEnabled -and ($MesmoEscondidas -or $n.IsVisible)) { $n }; continue }
+        if ($n -is [Windows.DependencyObject]) { foreach ($f in [Windows.LogicalTreeHelper]::GetChildren($n)) { if ($f -is [Windows.DependencyObject]) { $fila.Enqueue($f) } } }
+    }
+}
+
+function Initialize-KBarraSelecao {
+    param([Parameter(Mandatory)]$Barra, [Parameter(Mandatory)][scriptblock]$Itens, [string]$TextoPadrao, [string]$DicaPadrao, [scriptblock]$Depois,
+          [scriptblock]$FiltroGrade)   # DataGrid: quais linhas o "Marcar tudo" pega (ex.: só as que têm atualização)
+    $Barra.Children.Clear()
+    $botoes = @(@('Marcar tudo', 'Tudo', 'Marca tudo o que está aparecendo'), @('Desmarcar tudo', 'Nada', ''))
+    if ($TextoPadrao) { $botoes += , @($TextoPadrao, 'Padrao', $DicaPadrao) }
+    foreach ($b in $botoes) {
+        $bt = New-Object Windows.Controls.Button
+        $bt.Style = $script:KUi.Janela.FindResource('BtnMini'); $bt.Content = $b[0]; $bt.Margin = '0,0,6,0'
+        if ($b[2]) { $bt.ToolTip = $b[2] }
+        $bt.Tag = @{ Itens = $Itens; Modo = $b[1]; Depois = $Depois; Filtro = $FiltroGrade }
+        $bt.Add_Click({
+            $t = $args[0].Tag
+            $alvo = & $t.Itens
+            if ($alvo -is [Windows.Controls.DataGrid]) {
+                if ($t.Modo -ne 'Tudo') { $alvo.UnselectAll() }
+                elseif (-not $t.Filtro) { $alvo.SelectAll() }
+                else { foreach ($i in @($alvo.Items)) { if (& $t.Filtro $i) { [void]$alvo.SelectedItems.Add($i) } } }
+            } else {
+                # Desmarcar pega também o que o filtro escondeu; marcar, só o que está aparecendo
+                foreach ($c in Get-KCaixasMarcar $alvo ($t.Modo -eq 'Nada')) {
+                    $c.IsChecked = switch ($t.Modo) { 'Tudo' { $true } 'Nada' { $false } default { [bool]$c.Resources['KInicial'] } }
+                }
+            }
+            if ($t.Depois) { & $t.Depois $t.Modo }
+        })
+        [void]$Barra.Children.Add($bt)
+    }
+}

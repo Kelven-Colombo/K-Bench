@@ -110,16 +110,24 @@ function Install-KPrograma {
         if ($p.Fonte -eq 'choco') {
             $r = Invoke-KChoco install $pk
         } elseif ($p.Fonte -eq 'winget') {
-            # Pra máquina toda (vale pra todas as contas e o admin consegue desinstalar depois);
-            # se o pacote só tem instalador por usuário, instala assim mesmo
-            $r = Invoke-KWinget install $pk $p.Fonte -Escopo machine -Custom $p.Custom -Override $p.Override
-            if ($r.Resultado -in 'SemInstalador', 'NaoSuporta') {
+            # Pra máquina toda (vale pra todas as contas e o admin consegue desinstalar depois),
+            # menos quando o instalador "da máquina" é o portátil: um zip solto numa pasta do winget,
+            # sem atalho nenhum (o Telegram é assim). Aí vai o instalador normal, pro usuário.
+            $tipoMaquina = Get-KTipoInstaladorWinget $pk $p.Fonte 'machine'
+            $r = if ($tipoMaquina -eq 'portable') {
+                Write-KLog "$pk pra máquina toda é só a versão portátil (sem atalho): instalando pro usuário" Detalhe
+                [pscustomobject]@{ Resultado = 'SemInstalador'; Hex = '' }
+            } else { Invoke-KWinget install $pk $p.Fonte -Escopo machine -Custom $p.Custom -Override $p.Override }
+            # Instalação pro usuário: se o K-Bench roda elevado com OUTRA conta (admin do técnico), iria pro perfil errado
+            $comoUsuario = (Test-KAdmin) -and (Test-KOutraContaLogada)
+            if ($r.Resultado -in 'SemInstalador', 'NaoSuporta' -and -not $comoUsuario) {
                 Write-KLog "$pk não instala pra máquina toda: instalando pro usuário" Detalhe
                 $r = Invoke-KWinget install $pk $p.Fonte -Custom $p.Custom -Override $p.Override
             }
-            # Instalador que recusa administrador (ou que só aceita a conta do usuário): roda como o usuário logado, sem elevação
-            if ($r.Resultado -in 'RecusaAdmin', 'NaoSuporta' -and (Test-KAdmin)) {
-                Write-KLog "$pk não instala como administrador: instalando como o usuário logado" Detalhe
+            # Instalador que recusa administrador, ou instalação por usuário com outra conta elevada:
+            # roda como o usuário logado, sem elevação
+            if (($r.Resultado -in 'RecusaAdmin', 'NaoSuporta' -or ($comoUsuario -and $r.Resultado -eq 'SemInstalador')) -and (Test-KAdmin)) {
+                Write-KLog "$pk`: instalando como o usuário logado ($((Get-CimInstance Win32_ComputerSystem).UserName))" Detalhe
                 $arg = @('install', '--id', "`"$pk`"", '--exact', '--source', $p.Fonte)
                 if ($p.Override) { $arg += '--override', "`"$($p.Override)`"" } elseif ($p.Custom) { $arg += '--custom', "`"$($p.Custom)`"" }
                 $u = Invoke-KWingetComoUsuario ($arg + @('--silent', '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements'))

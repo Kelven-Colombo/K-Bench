@@ -10,6 +10,8 @@ function Initialize-KPaginaManutencao {
         $primeira = $false
         [void]$ui.PnlEtapas.Children.Add($l.Linha)
     }
+    Initialize-KBarraSelecao $ui.BarSelEtapas { $script:KUi.PnlEtapas }
+    Initialize-KBarraSelecao $ui.BarSelReparos { $script:KUi.PnlReparos }
     $aplicarModo = {
         $completa = [bool]$script:KUi.RbCompleta.IsChecked
         foreach ($linha in $script:KUi.PnlEtapas.Children) {

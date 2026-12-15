@@ -110,6 +110,13 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
   Resultados em ordem do mais recomendado: nome e Id batendo com a busca (Fabricante.Programa, apelido oficial do winget)
   sobem; versão chinesa, outro idioma (o pt-BR sobe), beta/nightly, portátil, descontinuado e achado só por marca descem,
   com pílula de aviso. O melhor (winget antes do Chocolatey) leva a pílula "Recomendado". (v1.4.1)
+- Instalação "pra máquina toda" pula o instalador portátil: quando o winget só tem o `portable` (zip numa pasta dele,
+  sem atalho; o Telegram é assim), instala o instalador normal pro usuário. Se o K-Bench estiver elevado com outra
+  conta (admin do técnico), a instalação por usuário roda como o usuário logado, pra cair no perfil certo. (v1.4.2)
+- Listas de marcar com a mesma barra (`Initialize-KBarraSelecao`): "Marcar tudo · Desmarcar tudo" e, onde há sugestão
+  do K-Bench, um botão que volta a ela ("Só os certos" nos rastros). Marcar pega só o que está aparecendo (respeita o
+  filtro); desmarcar pega tudo. Em Pacotes, Programas, rastros, Drivers (só as atualizações), Limpeza, Manutenção e
+  Reparos. (v1.4.2)
 - Terminal ao vivo: aberto por uma tarefa, fica minimizado na barra (pelo conhost, que respeita o minimizado) e não rouba
   o foco; ligado pela chave, abre na frente. (v1.4.1)
 - Progresso real: etapas aninhadas ("Instalando: Chrome (2 de 4)") + o % que winget, DISM, SFC e downloads mostram;
@@ -193,6 +200,17 @@ Marcas mais frequentes: Samsung, Acer, Positivo, Lenovo, montados. Máquina de t
   trocar pro driver oficial, remover só a impressora ou impressora + driver (o driver só sai se nenhuma outra usar).
 - Driver oficial por modelo (Epson Brasil, assinatura da Epson conferida): o pacote autoextraível é um zip, então
   o K-Bench extrai e instala só o INF do modelo (`pnputil` + `Add-PrinterDriver`), sem telas. Epson Scan 2: `Setup.exe /SI`.
+- **Epson (v1.4.2): instalador completo da Epson.** Só o driver numa porta TCP/IP RAW deixava o frente e verso manual e o
+  nível de tinta travados (precisam do Status Monitor, que conversa com a impressora) e a conexão instável quando o IP
+  mudava. Agora, ao adicionar uma Epson do catálogo (aba Impressoras ou impressora lembrada no perfil), o K-Bench abre o
+  `SETUP\SETUP64.EXE` do pacote oficial (o mesmo do site): o assistente da Epson pede USB ou rede e instala driver, Status
+  Monitor, EpsonNet Print (porta que acompanha a impressora pelo MAC) e suporte USB. A fila criada ganha o nome escolhido.
+  Sem opção silenciosa documentada, então o assistente aparece (2 ou 3 cliques).
+  Epson já configurada só com o driver ou na porta `KB_*` ganha a pílula "Sem o software da Epson" e o botão
+  "Software da Epson", que roda o instalador e troca a fila antiga pela nova com o mesmo nome (e padrão, se era).
+  Software completo = desinstalador com `/P:"EPSON <modelo> Series"` no registro (o nome muda com o idioma).
+  Pré-instalar driver pelo perfil continua silencioso: só o INF que o instalador da Epson usa (`INFNAME` do
+  `EPSETUP10.EIF`; o pacote traz o mesmo driver em 3 INFs) e o utilitário USB com `/install`.
 - Catálogo: L3250 (L3251), L4150, L4160 e L6171 (o INF chama de "EPSON L6170 Series"; driver da Epson América Latina).
   Modelo fora do catálogo: driver que já esteja no Windows, senão o genérico "Microsoft IPP Class Driver".
 - O modelo achado na rede fica no comentário da impressora ("Modelo: ..."). Impressora com driver genérico ganha a

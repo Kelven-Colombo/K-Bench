@@ -63,6 +63,65 @@ function Get-KPacoteFabricante {
     $dir
 }
 
+# ── Epson: o instalador completo dela ─────────────────────────
+# Qual INF o instalador da Epson usa neste Windows (EPSETUP10.EIF: INFNAME no x64, ARM64INFNAME no ARM)
+function Get-KInfEpson([string]$Dir) {
+    $eif = Get-ChildItem $Dir -Recurse -Filter 'EPSETUP*.EIF' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $eif) { return $null }
+    $chave = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'ARM64INFNAME' } else { 'INFNAME' }
+    $m = [regex]::Match((Get-Content $eif.FullName -Raw -Encoding UTF8), "(?m)^$chave\s*=\s*`"([^`"]+)`"")
+    if ($m.Success) { $m.Groups[1].Value }
+}
+
+# O software completo da Epson está instalado? O instalador registra um desinstalador com /P:"EPSON L3250 Series"
+# (o nome muda com o idioma: "EPSON L3250 Series Printer Uninstall", "Desinstalar Impressora EPSON L4160 Series")
+function Test-KEpsonCompleto([string]$Modelo) {
+    $chaves = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    [bool](Get-ItemProperty $chaves -ErrorAction SilentlyContinue | Where-Object { "$($_.UninstallString)" -like "*/P:`"$Modelo`"*" })
+}
+
+# Instalador completo da Epson (o mesmo do site), com o assistente dela na tela: driver + Status Monitor
+# (frente e verso manual e nível de tinta) + EpsonNet Print (porta que acha a impressora mesmo se o IP mudar)
+# + suporte USB. Só o driver numa porta TCP/IP simples deixa o frente e verso travado e a conexão instável.
+# -Nome: a impressora que o assistente criar ganha esse nome. -Substituir: fila antiga que sai no lugar da nova.
+# Devolve o nome da impressora criada (ou '' se só instalou o software) ou $null se falhou.
+function Install-KEpsonOficial {
+    param([Parameter(Mandatory)]$Cat, [string]$Nome, [string]$Substituir)
+    $dir = Get-KPacoteFabricante $Cat.Driver $Cat.Assinante
+    $exe = if ([Environment]::Is64BitOperatingSystem) { 'SETUP64.EXE' } else { 'SETUP.EXE' }
+    $setup = Get-ChildItem $dir -Recurse -Filter $exe | Where-Object { $_.Directory.Name -eq 'SETUP' } | Select-Object -First 1
+    if (-not $setup) { throw 'o pacote não tem o instalador da Epson' }
+    $antes = @(Get-Printer -ErrorAction SilentlyContinue | ForEach-Object Name)
+    Write-KLog "Abrindo o instalador da Epson ($($Cat.Nome)). Na janela dela: aceite, escolha USB ou rede e a impressora." Info
+    $p = Start-Process -FilePath $setup.FullName -WorkingDirectory $setup.DirectoryName -PassThru -ErrorAction Stop
+    Wait-KArvoreProcesso $p.Id 30
+    if (-not (Get-PrinterDriver -Name $Cat.Modelo -ErrorAction SilentlyContinue)) {
+        Write-KLog "O instalador da Epson fechou sem instalar o driver $($Cat.Modelo) (cancelado?)" Aviso
+        return $null
+    }
+    $novas = @(Get-Printer -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin $antes -and $_.DriverName -eq $Cat.Modelo })
+    if (-not $novas) {
+        Write-KLog "Software da Epson instalado ($($Cat.Modelo)). O assistente não criou impressora: ligue o cabo USB (o Windows cria sozinho) ou rode de novo com a impressora na rede." Aviso
+        return ''
+    }
+    $nova = $novas[0].Name
+    if ($Substituir -and $Substituir -ne $nova -and (Get-Printer -Name $Substituir -ErrorAction SilentlyContinue)) {
+        $eraPadrao = (Get-CimInstance Win32_Printer -Filter 'Default=TRUE' -ErrorAction SilentlyContinue).Name -eq $Substituir
+        try {
+            Remove-Printer -Name $Substituir -ErrorAction Stop
+            Write-KLog "$Substituir (a configuração antiga) saiu; a nova fica no lugar" Info
+            if (-not $Nome) { $Nome = $Substituir }
+            if ($eraPadrao) { $script:KPadraoDepois = $true }
+        } catch { Write-KLog "Não deu pra tirar a configuração antiga $Substituir`: $($_.Exception.Message)" Aviso }
+    }
+    if ($Nome -and $Nome -ne $nova -and -not (Get-Printer -Name $Nome -ErrorAction SilentlyContinue)) {
+        if (Rename-KImpressora $nova $Nome) { $nova = $Nome }
+    }
+    if ($script:KPadraoDepois) { $script:KPadraoDepois = $false; Set-KImpressoraPadrao $nova | Out-Null }
+    Write-KLog "$nova pronta com o software completo da Epson (frente e verso, nível de tinta, EpsonNet Print)" OK
+    $nova
+}
+
 # ── Driver ─────────────────────────────────────────────────────
 # Devolve o nome do driver instalado (o oficial, um que já existe no PC, ou o genérico IPP) ou $null.
 # -Forcar: reinstala o oficial mesmo se já houver um (atualizar driver).
@@ -81,10 +140,13 @@ function Install-KDriverImpressora {
                 $t = Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue
                 $t -match '(?m)^\s*Class\s*=\s*Printer' -and $t.Contains("`"$($cat.Modelo)`"") })
             if (-not $infs) { throw 'o pacote não tem INF desse modelo' }
+            # O pacote da Epson traz o mesmo driver em 3 INFs (Windows 10/11, XP e ARM): só o que o instalador dela usa aqui
+            $certo = Get-KInfEpson $dir
+            if ($certo) { $infs = @($infs | Where-Object Name -eq $certo) }
             foreach ($i in $infs) { Invoke-KNativo "$env:SystemRoot\System32\pnputil.exe" @('/add-driver', "`"$($i.FullName)`"", '/install') -SemLog | Out-Null }
             # Utilitário USB da Epson (nível de tinta pelo cabo), se vier no pacote
             foreach ($u in Get-ChildItem $dir -Recurse -Filter *.inf | Where-Object { (Get-Content $_.FullName -Raw) -match '(?m)^\s*Class\s*=\s*USB' }) {
-                Invoke-KNativo "$env:SystemRoot\System32\pnputil.exe" @('/add-driver', "`"$($u.FullName)`"") -SemLog | Out-Null
+                Invoke-KNativo "$env:SystemRoot\System32\pnputil.exe" @('/add-driver', "`"$($u.FullName)`"", '/install') -SemLog | Out-Null
             }
             Add-PrinterDriver -Name $cat.Modelo -ErrorAction Stop
             $v = (Get-PrinterDriver -Name $cat.Modelo -ErrorAction SilentlyContinue).DriverVersion
@@ -270,6 +332,7 @@ function Get-KImpressorasInstaladas {
     $drivers = @{}
     foreach ($d in Get-PrinterDriver -ErrorAction SilentlyContinue) { $drivers[$d.Name] = $d }
     $padrao = (Get-CimInstance Win32_Printer -Filter 'Default=TRUE' -ErrorAction SilentlyContinue).Name
+    $completo = @{}
     foreach ($i in Get-Printer -ErrorAction SilentlyContinue) {
         $po = $portas[$i.PortName]; $en = $epsonNet[$i.PortName]
         $mac = if ($en.MacAddress) { "$($en.MacAddress)".ToUpper() } elseif ($i.PortName -match '^KB_([0-9A-F]{12})$') { $Matches[1] } else { '' }
@@ -293,6 +356,9 @@ function Get-KImpressorasInstaladas {
             VersaoNova = $(if ($cat) { $cat.Versao })
             Modelo = $modelo; Generico = [bool]$generico
             Oficial = $(if ($oficial -and $i.DriverName -ne $oficial.Modelo) { $oficial.Modelo })
+            # Epson só com o driver (sem o software dela) ou na porta TCP/IP do K-Bench: frente e verso travado
+            EpsonIncompleta = [bool]($cat -and $cat.Assinante -eq 'Epson' -and ($i.PortName -like 'KB_*' -or -not $(
+                if (-not $completo.ContainsKey($cat.Modelo)) { $completo[$cat.Modelo] = Test-KEpsonCompleto $cat.Modelo }; $completo[$cat.Modelo])))
         }
     }
 }
@@ -300,6 +366,11 @@ function Get-KImpressorasInstaladas {
 # Instala/atualiza o driver oficial e põe a impressora nele
 function Set-KDriverImpressora {
     param([Parameter(Mandatory)][string]$Nome, [Parameter(Mandatory)][string]$Modelo, [switch]$Forcar)
+    $cat = Get-KModeloPorNome $Modelo
+    if ($cat -and $cat.Assinante -eq 'Epson' -and ($Forcar -or -not (Test-KEpsonCompleto $cat.Modelo))) {
+        try { return ($null -ne (Install-KEpsonOficial $cat -Substituir $Nome)) }
+        catch { Write-KLog "Instalador da Epson: $($_.Exception.Message)" Erro; return $false }
+    }
     $drv = Install-KDriverImpressora $Modelo -Ipp $false -Forcar:$Forcar
     if (-not $drv) { return $false }
     $i = Get-Printer -Name $Nome -ErrorAction SilentlyContinue
@@ -438,6 +509,19 @@ function Add-KImpressoraRede {
     $i = $Impressora
     if (-not $Nome) { $Nome = $i.Nome }
     Write-KLog "Adicionando $Nome ($($i.Modelo) em $($i.Host))" Info
+    $cat = Get-KModeloPorNome $i.Modelo
+    if ($cat -and $cat.Assinante -eq 'Epson') {
+        try {
+            $criada = Install-KEpsonOficial $cat -Nome $Nome
+            if ($criada) {
+                Set-Printer -Name $criada -Comment "Modelo: $($i.Modelo)" -ErrorAction SilentlyContinue
+                if ($Scanner) { Install-KScannerImpressora $i.Modelo | Out-Null }
+                return $true
+            }
+            if ($null -eq $criada) { return $false }
+            Write-KLog "$Nome`: configurando pela porta de rede do K-Bench (sem o frente e verso da Epson)" Aviso
+        } catch { Write-KLog "Instalador da Epson: $($_.Exception.Message)" Erro }
+    }
     if (-not $i.Raw -and -not $i.Lpr) { Write-KLog "$Nome só respondeu por WSD (sem porta de impressão aberta): adicione pelo Windows em Configurações > Impressoras" Aviso; return $false }
     $drv = Install-KDriverImpressora $i.Modelo -Ipp $true
     if (-not $drv) { return $false }

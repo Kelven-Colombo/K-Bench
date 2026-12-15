@@ -165,6 +165,9 @@ function Invoke-KPerfil {
             $m = Get-KModelosImpressora | Where-Object Id -eq $id
             if (-not $m) { continue }
             if (Install-KDriverImpressora $m.Modelo -Ipp $false) { if ($imp.Scanner) { Install-KScannerImpressora $m.Modelo | Out-Null } }
+            if ($m.Assinante -eq 'Epson' -and -not (Test-KEpsonCompleto $m.Modelo)) {
+                Write-KLog "$($m.Nome): driver pronto pro USB. Pra frente e verso e nível de tinta, adicione a impressora pela aba Impressoras (abre o instalador da Epson)" Info
+            }
         }
         if (@($imp.Lembradas).Count) {
             $achadas = @(Find-KImpressorasRede)

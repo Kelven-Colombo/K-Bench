@@ -84,6 +84,25 @@ function Invoke-KWinget {
     [pscustomobject]@{ Resultado = $c.Resultado; Hex = $c.Hex; Saida = $r.Saida }
 }
 
+# Tipo do instalador que o winget escolheria pra esse escopo (inno, msi, exe, msix, portable…); $null = não tem
+function Get-KTipoInstaladorWinget([string]$Id, [string]$Fonte = 'winget', [string]$Escopo) {
+    $wg = Get-KCaminhoWinget
+    if (-not $wg) { return $null }
+    $a = @('show', '--id', "`"$Id`"", '--exact', '--accept-source-agreements', '--disable-interactivity')
+    if ($Fonte) { $a += '--source', $Fonte }
+    if ($Escopo) { $a += '--scope', $Escopo }
+    $r = Invoke-KNativo $wg $a -Utf8 -SemLog -TimeoutMin 2
+    foreach ($l in $r.Saida) { if ($l -match '^\s*(Tipo de instalador|Tipo do instalador|Installer Type)\s*:\s*(\S+)') { return $Matches[2].ToLower() } }
+    $null
+}
+
+# O K-Bench está elevado com uma conta diferente da que está logada (ex.: admin do técnico no PC do cliente)?
+function Test-KOutraContaLogada {
+    $logado = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName
+    if (-not $logado) { return $false }
+    $logado -ne "$env:USERDOMAIN\$env:USERNAME"
+}
+
 # Pacote instalado só pro usuário não sai (nem atualiza) com o winget elevado (0x8A15007D):
 # roda o winget como o usuário logado, sem elevação, por uma tarefa agendada temporária.
 function Invoke-KWingetComoUsuario {

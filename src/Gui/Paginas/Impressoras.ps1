@@ -23,6 +23,7 @@ function Update-KListaImpressorasInstaladas {
         [void]$l1.Children.Add($nome); [void]$l1.Children.Add($caixa)
         if ($i.Padrao) { [void]$l1.Children.Add((New-KPilula 'Padrão' 'Ok')) }
         if ($i.Atualizacao) { [void]$l1.Children.Add((New-KPilula "Driver novo: $($i.VersaoNova)" 'Atencao')) }
+        if ($i.EpsonIncompleta) { $pe = New-KPilula 'Sem o software da Epson' 'Atencao'; $pe.ToolTip = 'Só o driver: frente e verso manual e nível de tinta ficam travados, e a conexão pela porta TCP/IP cai quando o IP muda. Use "Software da Epson".'; [void]$l1.Children.Add($pe) }
         if ($i.Generico) { $pg = New-KPilula 'Driver genérico' 'Atencao'; $pg.ToolTip = $(if ($i.Oficial) { "Imprime, mas sem nível de tinta nem scanner. Use ""Driver oficial"" pra trocar pelo $($i.Oficial)." } else { 'Imprime, mas sem nível de tinta nem scanner. O modelo ainda não está no catálogo do K-Bench.' }); [void]$l1.Children.Add($pg) }
         [void]$l1.Children.Add((New-KPilula $i.Tipo 'Neutro'))
         $onde = switch ($i.Tipo) {
@@ -46,7 +47,9 @@ function Update-KListaImpressorasInstaladas {
         $botoes += , @('Renomear', 'Muda o nome que aparece na lista de impressoras', { Invoke-KRenomearLinha $args[0].Tag })
         $botoes += , @('Teste', 'Imprime a página de teste do Windows', { $n = $args[0].Tag.Imp.Nome; Start-KTarefaGui 'Página de teste' -Fila Impressoras -Parametros @{ Nome = $n } -Script { param($Nome) Send-KPaginaTeste $Nome } })
         if (-not $i.Padrao) { $botoes += , @('Tornar padrão', 'Vira a impressora padrão deste usuário', { Set-KImpressoraPadrao $args[0].Tag.Imp.Nome | Out-Null; Update-KListaImpressorasInstaladas }) }
-        if ($i.Atualizacao) {
+        if ($i.EpsonIncompleta) {
+            $botoes += , @('Software da Epson', 'Abre o instalador oficial da Epson (frente e verso, nível de tinta e a porta EpsonNet Print, que acompanha o IP) e troca esta configuração pela nova, com o mesmo nome', { Start-KDriverLinha $args[0].Tag.Imp $args[0].Tag.Imp.Driver $true })
+        } elseif ($i.Atualizacao) {
             $botoes += , @('Atualizar driver', "Baixa o driver $($i.VersaoNova) do site do fabricante", { Start-KDriverLinha $args[0].Tag.Imp $args[0].Tag.Imp.Driver $true })
         } elseif ($i.Oficial) {
             $botoes += , @('Driver oficial', "Troca o driver ($($i.Driver)) pelo oficial $($i.Oficial), baixado do site do fabricante", { Start-KDriverLinha $args[0].Tag.Imp $args[0].Tag.Imp.Oficial $false })
@@ -191,6 +194,7 @@ function Show-KImpressorasAchadas($Achadas) {
 function Initialize-KPaginaImpressoras {
     $ui = $script:KUi
     Register-KBotaoAcao 'BtnImpProcurar', 'BtnImpAdicionar'
+    Initialize-KBarraSelecao $ui.BarSelImp { $script:KUi.PnlImpAchadas }
     $ui.NavImpressoras.Add_Checked({ Update-KListaImpressorasInstaladas })
     $ui.BtnImpProcurar.Add_Click({
         $script:KUi.PnlImpAchadas.Children.Clear()

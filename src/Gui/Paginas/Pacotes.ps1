@@ -369,14 +369,10 @@ function Initialize-KPaginaPacotes {
         }
     }
     foreach ($rb in 'RbPresetBasico', 'RbPresetMC', 'RbPresetTecnico', 'RbPresetDev', 'RbPresetRuntimes') { $ui[$rb].Add_Click($marcarPreset) }
-    $ui.BtnPacMarcar.Add_Click({
-        # Só o que está aparecendo (respeita o filtro)
-        foreach ($l in $script:KLinhasPacotes) { if ($l.Interruptor.IsEnabled -and $l.Linha.Visibility -eq 'Visible') { $l.Interruptor.IsChecked = $true } }
-    })
-    $ui.BtnPacDesmarcar.Add_Click({
-        foreach ($l in $script:KLinhasPacotes) { $l.Interruptor.IsChecked = $false }
+    Initialize-KBarraSelecao $ui.BarSelPacotes { $script:KUi.PnlPacotes } -Depois {
+        param($Modo)
         foreach ($rb in 'RbPresetBasico', 'RbPresetMC', 'RbPresetTecnico', 'RbPresetDev', 'RbPresetRuntimes') { $script:KUi[$rb].IsChecked = $false }
-    })
+    }
     $ui.BtnPacOcultos.Add_Click({
         Restore-KPacotesOcultos
         foreach ($s in $script:KSituacaoPacotes) { $s.Oculto = $false }

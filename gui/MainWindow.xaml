@@ -711,7 +711,10 @@
                   <RadioButton Name="RbCompleta" Style="{StaticResource Segmento}" GroupName="Modo" Content="Completa"/>
                 </StackPanel>
               </Border>
-              <TextBlock Text="ETAPAS" Style="{StaticResource Secao}"/>
+              <DockPanel>
+                <StackPanel Name="BarSelEtapas" Orientation="Horizontal" Margin="0,0,0,6" DockPanel.Dock="Right" VerticalAlignment="Bottom"/>
+                <TextBlock Text="ETAPAS" Style="{StaticResource Secao}" VerticalAlignment="Bottom"/>
+              </DockPanel>
               <Border Style="{StaticResource Cartao}" Padding="16,4">
                 <StackPanel Name="PnlEtapas"/>
               </Border>
@@ -756,9 +759,12 @@
           </StackPanel>
         </DockPanel>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-          <Border Style="{StaticResource Cartao}" Padding="16,4" VerticalAlignment="Top">
-            <StackPanel Name="PnlReparos"/>
-          </Border>
+          <StackPanel>
+            <StackPanel Name="BarSelReparos" Orientation="Horizontal" Margin="0,0,0,10"/>
+            <Border Style="{StaticResource Cartao}" Padding="16,4" VerticalAlignment="Top">
+              <StackPanel Name="PnlReparos"/>
+            </Border>
+          </StackPanel>
         </ScrollViewer>
       </Grid>
 
@@ -778,6 +784,7 @@
         </DockPanel>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
           <StackPanel>
+            <StackPanel Name="BarSelLimpeza" Orientation="Horizontal" Margin="0,0,0,14"/>
             <TextBlock Text="RECOMENDADO" Style="{StaticResource Secao}"/>
             <Border Style="{StaticResource Cartao}" Padding="16,4" Margin="0,0,0,18">
               <StackPanel Name="PnlLimpezaRec"/>
@@ -861,6 +868,7 @@
                     ToolTip="Usa o modo silencioso do instalador quando ele tem (MSI, Inno, NSIS). Sem isso, o desinstalador abre as telas dele.">
             <TextBlock Text="Desinstalar em silêncio quando der" Foreground="{DynamicResource Texto2}"/>
           </CheckBox>
+          <StackPanel Name="BarSelApps" Orientation="Horizontal" Margin="16,0,0,0" DockPanel.Dock="Left" VerticalAlignment="Center"/>
           <Grid DockPanel.Dock="Right" Width="240" VerticalAlignment="Center">
             <TextBox Name="TxtBuscaApps"/>
             <TextBlock Name="TxtBuscaAppsDica" Text="Filtrar por nome ou fabricante…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
@@ -935,6 +943,7 @@
                          Text="Marcados = rastros certos. Os de revisar costumam ser dados do usuário (perfis, configurações). Arquivos vão pra Lixeira; registro e tarefas ganham backup."/>
             </StackPanel>
           </DockPanel>
+          <StackPanel Name="BarSelRastros" Orientation="Horizontal" Margin="0,0,0,10" DockPanel.Dock="Top"/>
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <Border Style="{StaticResource Cartao}" Padding="16,4">
               <StackPanel Name="PnlRastros"/>
@@ -979,9 +988,7 @@
             </StackPanel>
           </Border>
           <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-            <Button Name="BtnPacMarcar" Content="Marcar tudo" Style="{StaticResource BtnMini}" Margin="0,0,6,0"
-                    ToolTip="Marca tudo o que está aparecendo (respeita o filtro) e ainda não está instalado"/>
-            <Button Name="BtnPacDesmarcar" Content="Desmarcar tudo" Style="{StaticResource BtnMini}" Margin="0,0,6,0"/>
+            <StackPanel Name="BarSelPacotes" Orientation="Horizontal" Margin="0"/>
             <Button Name="BtnPacOcultos" Style="{StaticResource BtnMini}" Margin="0" Visibility="Collapsed"
                     ToolTip="Volta pra lista os pacotes padrão que você tirou"/>
           </StackPanel>
@@ -1072,6 +1079,7 @@
                       ToolTip="Mostra também os dispositivos com driver do próprio Windows que estão em dia">
               <TextBlock Text="Mostrar todos os dispositivos" Foreground="{DynamicResource Texto2}"/>
             </CheckBox>
+            <StackPanel Name="BarSelDrivers" Orientation="Horizontal" Margin="16,0,0,0" DockPanel.Dock="Left" VerticalAlignment="Center"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
               <Button Name="BtnDrvBackup" Content="Backup dos drivers" Style="{StaticResource BtnMini}"
                       ToolTip="Copia os drivers em uso pra uma pasta (pendrive): depois de formatar, é só Restaurar backup"/>
@@ -1181,7 +1189,10 @@
         </DockPanel>
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
           <StackPanel>
-            <TextBlock Text="NA REDE" Style="{StaticResource Secao}"/>
+            <DockPanel>
+              <StackPanel Name="BarSelImp" Orientation="Horizontal" Margin="0,0,0,6" DockPanel.Dock="Right" VerticalAlignment="Bottom"/>
+              <TextBlock Text="NA REDE" Style="{StaticResource Secao}" VerticalAlignment="Bottom"/>
+            </DockPanel>
             <Border Style="{StaticResource Cartao}" Padding="16,4" Margin="0,0,0,18">
               <StackPanel Name="PnlImpAchadas">
                 <TextBlock Text="Clique em Procurar na rede (leva uns 5 segundos)." Foreground="{DynamicResource Texto2}" Margin="0,10"/>

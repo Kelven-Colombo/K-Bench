@@ -5,6 +5,7 @@ function Initialize-KPaginaLimpeza {
     $script:KLimpezaAnalise = $null
     $script:KLimpezaMarcadas = @{}
     foreach ($c in Get-KCategoriasLimpeza) { $script:KLimpezaMarcadas[$c.Id] = $c.Marcada -and -not ($c.Admin -and -not (Test-KAdmin)) }
+    Initialize-KBarraSelecao $ui.BarSelLimpeza { @($script:KUi.PnlLimpezaRec, $script:KUi.PnlLimpezaExtra) }
     Show-KLimpeza
 
     # Analisa na primeira vez que a página abre (uns poucos segundos)

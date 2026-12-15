@@ -57,7 +57,7 @@ function Show-KListaApps {
     $u = $script:KUi
     $u.PnlRastrosPagina.Visibility = 'Collapsed'
     $u.BrdApps.Visibility = 'Visible'
-    foreach ($b in 'BtnDesinstalar', 'BtnAppsAtualizar', 'BtnAppsRecarregar') { $u[$b].Visibility = 'Visible' }
+    foreach ($b in 'BtnDesinstalar', 'BtnAppsAtualizar', 'BtnAppsRecarregar', 'BarSelApps') { $u[$b].Visibility = 'Visible' }
     Start-KCarregarApps
 }
 
@@ -96,7 +96,7 @@ function Show-KRastros {
     $de = if ($progs.Count -eq 1) { $progs[0] } else { "$($progs.Count) programas" }
     $u.TxtRastrosTitulo.Text = "$($Rastros.Count) rastro(s) de $de$(if ($total) { "  ·  $total" })"
     $u.BrdApps.Visibility = 'Collapsed'
-    foreach ($b in 'BtnDesinstalar', 'BtnAppsAtualizar', 'BtnAppsRecarregar') { $u[$b].Visibility = 'Collapsed' }
+    foreach ($b in 'BtnDesinstalar', 'BtnAppsAtualizar', 'BtnAppsRecarregar', 'BarSelApps') { $u[$b].Visibility = 'Collapsed' }
     $u.PnlRastrosPagina.Visibility = 'Visible'
 }
 
@@ -191,6 +191,8 @@ function Initialize-KPaginaProgramas {
     $ui.RbAppsTodos.Add_Checked({ if ($script:KAppsLista) { Set-KFiltroApps } })
     $ui.RbAppsAtualizar.Add_Checked({ if ($script:KAppsLista) { Set-KFiltroApps } })
     Enable-KSelecaoPorClique $ui.DgApps
+    Initialize-KBarraSelecao $ui.BarSelApps { $script:KUi.DgApps }
+    Initialize-KBarraSelecao $ui.BarSelRastros { $script:KUi.PnlRastros } -TextoPadrao 'Só os certos' -DicaPadrao 'Volta a marcar só os rastros com certeza (os de revisar ficam desmarcados)'
     $ui.DgApps.Add_SelectionChanged({ Update-KBotoesApps })
     $ui.BtnAppsAtualizar.Add_Click({ Invoke-KAtualizarAppsGui })
     $ui.BtnDesinstalar.Add_Click({ Invoke-KDesinstalarGui })

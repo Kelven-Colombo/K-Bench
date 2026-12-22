@@ -281,7 +281,7 @@ function Install-KAtualizacoesDrivers {
     param([Parameter(Mandatory)][object[]]$Itens)
     $Itens = @($Itens | Where-Object { $_.Situacao -eq 'Atualização' })
     if (-not $Itens) { Write-KLog 'Nenhuma atualização de driver marcada' Aviso; return }
-    New-KPontoRestauracao 'K-Bench - drivers' | Out-Null
+    New-KPontoRestauracao 'K-Bench - drivers' -Novo | Out-Null
     Save-KDriversAtuais $Itens
     $wu = @($Itens | Where-Object { $_.Fonte -eq 'Windows Update' -and $_.UpdateId } | ForEach-Object UpdateId)
     $nv = @($Itens | Where-Object Fonte -eq 'NVIDIA')
@@ -357,7 +357,7 @@ function Restore-KDrivers {
     param([Parameter(Mandatory)][string]$Origem)
     $n = @(Get-ChildItem $Origem -Recurse -Filter *.inf -ErrorAction SilentlyContinue).Count
     if (-not $n) { Write-KLog "Nenhum .inf em $Origem" Erro; return }
-    New-KPontoRestauracao 'K-Bench - restaurar drivers' | Out-Null
+    New-KPontoRestauracao 'K-Bench - restaurar drivers' -Novo | Out-Null
     Write-KLog "Instalando $n driver(s) de $Origem (o Windows só aplica os que servem neste PC)" Info
     $r = Invoke-KNativo "$env:SystemRoot\System32\pnputil.exe" @('/add-driver', "`"$(Join-Path $Origem '*.inf')`"", '/subdirs', '/install') -SemLog
     $ok = @($r.Saida | Where-Object { $_ -match 'oem\d+\.inf' }).Count

@@ -43,9 +43,9 @@ $ordem = @{ Critico = 0; Atencao = 1; Info = 2; OK = 3 }
 if ($diag) { $ui.DgAchados.ItemsSource = @($diag | Sort-Object { $ordem[$_.Status] }); Set-KContagem $diag }
 if ($bat)  { $ui.DgBateria.ItemsSource = @($bat | Sort-Object { $ordem[$_.Status] }) }
 if ($corr) { Update-KListaEnergia $corr }
-if ($tw) { $script:KTweaksCarregados = $true; Update-KListaTweaks $tw }
+if ($tw) { $script:KTweaksCarregados = $true; Update-KListaTweaks $tw; Complete-KDesenho 'Tweaks' }
 if ($apps) { $script:KApps = $apps; $script:KAtualizacoes = $atu; Update-KListaApps }
-if ($pr) { Update-KListaPacotes $pr; $script:KLinhasPacotes | Where-Object { $_.Interruptor.IsEnabled } | Select-Object -First 3 | ForEach-Object { $_.Interruptor.IsChecked = $true } }
+if ($pr) { Update-KListaPacotes $pr; Complete-KDesenho 'Pacotes'; $script:KLinhasPacotes | Where-Object { $_.Interruptor.IsEnabled } | Select-Object -First 3 | ForEach-Object { $_.Interruptor.IsChecked = $true } }
 if (-not $SemDados) { Update-KListaPerfis 'mc'; Update-KCartaoFabricante; $script:KDrivers = @(Get-KSituacaoDrivers -Todos -Online:$DriversOnline); $script:KDrvOnline = [bool]$DriversOnline; Show-KDrivers }
 $script:KAcerLido = $true
 $ui.TxtLog.Text = "  K-Bench $($KB.Versao) | prévia`r`n`r`n===[ Diagnóstico ]===`r`n  [OK] Exemplo de linha de log`r`n  [!]  Exemplo de aviso"

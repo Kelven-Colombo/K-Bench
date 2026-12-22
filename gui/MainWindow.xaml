@@ -829,6 +829,11 @@
                     ToolTip="Grava os ajustes de usuário também no perfil padrão: contas criadas depois já nascem assim.">
             <TextBlock Text="Também em contas novas" Foreground="{DynamicResource Texto2}"/>
           </CheckBox>
+          <Grid DockPanel.Dock="Left" Width="260" Margin="14,0,0,0" VerticalAlignment="Center">
+            <TextBox Name="TxtBuscaTweaks"/>
+            <TextBlock Name="TxtBuscaTweaksDica" Text="Procurar um ajuste…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
+                       VerticalAlignment="Center" Margin="11,0,0,0"/>
+          </Grid>
         </DockPanel>
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
           <StackPanel Name="PnlTweaks">
@@ -940,7 +945,7 @@
             <StackPanel>
               <TextBlock Name="TxtRastrosTitulo" FontSize="16.5" FontWeight="SemiBold" Foreground="{DynamicResource Texto}"/>
               <TextBlock Name="TxtRastrosSub" Foreground="{DynamicResource Texto2}" TextWrapping="Wrap" Margin="0,3,0,0"
-                         Text="Marcados = rastros certos. Os de revisar costumam ser dados do usuário (perfis, configurações). Arquivos vão pra Lixeira; registro e tarefas ganham backup."/>
+                         Text="Marcados = rastros certos. Configurações e presets ficam, a menos que você escolha &quot;Limpeza total&quot; (pra reinstalar do zero). Arquivos vão pra Lixeira; registro e tarefas ganham backup."/>
             </StackPanel>
           </DockPanel>
           <StackPanel Name="BarSelRastros" Orientation="Horizontal" Margin="0,0,0,10" DockPanel.Dock="Top"/>

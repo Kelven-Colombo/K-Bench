@@ -262,6 +262,44 @@ Um perfil = seleção de tweaks + programas + runtimes + drivers/impressoras + c
 - Desempenho: a varredura profunda de rastros caiu de ~14 s pra ~5 s por programa (filtro por regex compilado e
   leitura do registro sem chamadas de função no laço).
 
+### 2.10 Mais rápido, mais completo (v1.5)
+
+**Desempenho**
+- Lançador: guarda o script em `C:\Program Files\K-Bench` (só administrador escreve) e pergunta a versão ao GitHub em vez
+  de baixar ~700 KB a cada abertura. Espera no máximo 1,5 s; internet lenta abre com a que tem e baixa por trás.
+- Listas grandes desenhadas em pedaços (`Start-KDesenho`): Pacotes travava a janela por 1,3 s, agora por ~0,1 s.
+- Diagnóstico com as etapas ao mesmo tempo (`Invoke-KParalelo`). Tarefas agendadas pelo COM e registro, planos de energia
+  e serviços pela API do Windows, não pelos comandos do PowerShell.
+- Rastros de um programa: de 5–7 s pra 2–3 s. Ponto de restauração da última hora é reaproveitado (menos em drivers e
+  manutenção). `cleanmgr` parado (sem CPU por 2 min) é encerrado em vez de prender a limpeza.
+
+**Ajustes**
+- 89 ajustes (eram 44), em `Catalogo.ps1` + `CatalogoExtra.ps1`, com busca na página. DNS por conexão em `Dns.ps1`.
+- `tools\Compare-KWinutil.ps1` baixa a lista atual do WinUtil e mostra o que falta aqui. O mapa dentro dele diz o par de
+  cada um, ou por que ficou de fora: remover o Edge (WebView2), bloquear a ativação da Adobe, desligar o Sensor de
+  Armazenamento (aqui é o contrário), O&O ShutUp (terceiro).
+- `Aviso = $true` pede confirmação mesmo fora do Agressivo; `SoBateria`/`SemBateria` separam notebook e PC de mesa.
+- Widgets: o Windows 11 novo protege a política (`Dsh`); passou a remover os pacotes.
+
+**Rastros** (caso real: Silhouette Studio deixava `%AppData%\com.aspexsoftware.Silhouette_Studio.8`)
+- `Test-KNomeRastro` reconhece identificador com pontos, versão no fim e complementos (cache, settings...). Outra palavra
+  a mais = outro programa.
+- Procura em todas as contas: Roaming, Local, LocalLow, VirtualStore, dentro da pasta de qualquer fabricante, dados de app
+  da Store que já saiu, despejos de erro, relatórios de falha e Prefetch.
+- Três classes: **Certo** (marcado), **Dados** (configurações, presets e cache: botão "Limpeza total" ou `-LimpezaTotal`)
+  e **Conferir** (Documentos, pasta pessoal, outra versão instalada: só à mão).
+
+**Energia**
+- Correção nova "Sobreposição da NVIDIA desligada": desliga a própria opção do NVIDIA App (`IsShadowPlayEnabled` e
+  `IsShadowPlayEnabledUser`). Pôr o serviço em manual não servia: o NVIDIA App o volta pra automático ao abrir.
+  **Medido em 22/12/2026: sozinha não faz a placa dormir** (85% acordada, ~22 W, com a sobreposição desligada). Parar os
+  serviços da Intel, da Acer e o NvContainer também não resolveu (60%).
+- **Causa achada: o "Ajuste automático" (overclock) do NVIDIA App**, aplicado em 20/12 e reposto a cada início do serviço.
+  Com ele, placa 70 a 100% acordada e ~24 W; restaurado e desligado, mediana de ~9 W. O diagnóstico lê o estado em
+  `nvtopps.log` e avisa. Não há correção automática: só o app desliga, e só com o carregador ligado.
+- Serviços novos da Intel na lista (coletor, telemetria, Driver Assistant). EPP abaixo de 70 passa a ser apontado.
+- O diagnóstico amostra a GPU 10 vezes em 5 s (uma foto só enganava) e conta o limite de 80% na autonomia.
+
 ## 3. CLI (exemplos)
 
 ```powershell

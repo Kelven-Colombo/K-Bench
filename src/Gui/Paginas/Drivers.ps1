@@ -93,7 +93,7 @@ function Initialize-KPaginaDrivers {
         $msg = if ($m.Ferramenta.Auto) { "Instalar o $($m.Ferramenta.Nome) (oficial da $($m.Marca)) e deixar ele atualizar drivers e firmware?`n`nPode levar bastante e pedir pra reiniciar no fim." }
                else { "Instalar o $($m.Ferramenta.Nome) da Microsoft Store?" }
         if ((Confirm-KGui $msg 'Drivers do fabricante') -ne 'Yes') { return }
-        Start-KTarefaGui "$($m.Ferramenta.Nome)" -Fila Instalador -Script { Write-KLog 'Drivers do fabricante' Titulo; New-KPontoRestauracao 'K-Bench - drivers do fabricante' | Out-Null; Invoke-KFerramentaFabricante | Out-Null }
+        Start-KTarefaGui "$($m.Ferramenta.Nome)" -Fila Instalador -Script { Write-KLog 'Drivers do fabricante' Titulo; New-KPontoRestauracao 'K-Bench - drivers do fabricante' -Novo | Out-Null; Invoke-KFerramentaFabricante | Out-Null }
     })
     $ui.BtnDrvPagina.Add_Click({
         $m = $script:KFabricante

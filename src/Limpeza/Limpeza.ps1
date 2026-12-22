@@ -231,8 +231,8 @@ function Get-KInicializacaoOrfa {
     }
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sh)
     # Tarefas agendadas de terceiros
-    foreach ($t in Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft\*' }) {
-        $acoes = @($t.Actions | Where-Object { $_.PSObject.Properties['Execute'] -and $_.Execute })
+    foreach ($t in Get-KTarefasTerceiros) {
+        $acoes = @($t.Acoes | Where-Object { $_.Execute })
         if (-not $acoes) { continue }
         $sumidos = @($acoes | ForEach-Object { Resolve-KAlvoComando ("`"$([Environment]::ExpandEnvironmentVariables($_.Execute.Trim('"')))`" $($_.Arguments)") } | Where-Object { Test-KCaminhoSumiu $_ })
         # Só se TODAS as ações apontam pra algo que sumiu

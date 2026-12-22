@@ -8,6 +8,7 @@
 # ── Lista de instalados (a mesma do Painel de Controle + apps da Store) ──
 # Lê o registro pela API do .NET: o Get-ItemProperty chave por chave levava ~1 s.
 function Get-KAppsInstalados {
+    param([switch]$SemStore)   # só os do registro (na hora)
     $raizes = @(
         @{ H = [Microsoft.Win32.Registry]::LocalMachine; C = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'; E = 'Máquina' }
         @{ H = [Microsoft.Win32.Registry]::LocalMachine; C = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'; E = 'Máquina (32 bits)' }
@@ -50,6 +51,7 @@ function Get-KAppsInstalados {
         }
         $raiz.Close()
     }
+    if ($SemStore) { return @($lista) }
     # Apps da Microsoft Store instalados pelo usuário (nome bonito vem do Menu Iniciar)
     $nomes = @{}
     foreach ($s in Get-StartApps -ErrorAction SilentlyContinue) { $pfn = ($s.AppID -split '!')[0]; if (-not $nomes[$pfn]) { $nomes[$pfn] = $s.Name } }
@@ -195,6 +197,8 @@ function Test-KAppAindaInstalado($App) {
 # Passo 1: desinstalador oficial. Devolve 'Removido', 'AindaInstalado' ou 'SemDesinstalador'.
 function Invoke-KDesinstaladorApp {
     param([Parameter(Mandatory)]$App, [bool]$Silencioso = $true)
+    # Antes de sair: os .exe e o fabricante gravado neles, que depois ajudam a achar os rastros
+    $App | Add-Member Pistas (Get-KPistasApp $App) -Force
     Write-KLog "Desinstalando $($App.Nome) $($App.Versao)" Info
     if ($App.Tipo -eq 'Winget') {
         $r = Invoke-KWinget uninstall $App.Codigo
@@ -249,65 +253,199 @@ function Get-KPalavrasApp($App) {
 }
 
 function Get-KTamanhoPasta([string]$Pasta) {
+    try {
+        $t = [long]0
+        foreach ($f in ([IO.DirectoryInfo]$Pasta).EnumerateFiles('*', 'AllDirectories')) { $t += $f.Length }
+        return $t
+    } catch {}   # alguma subpasta sem acesso: vai pelo caminho lento, que pula
     try { (Get-ChildItem -LiteralPath $Pasta -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } catch { 0 }
 }
 
+# .exe do programa e fabricantes gravados neles (só dá pra ler com ele ainda instalado)
+function Get-KPistasApp($App) {
+    $genericos = '^(unins|uninst|uninstall|setup|update|updater|helper|crash|launcher|vc_?redist|dotnet|node|python|java|7z|curl|ffmpeg|msiexec|rundll32|cmd|electron|elevate|squirrel)'
+    $exes = @(if ($App.Pasta -and (Test-Path -LiteralPath $App.Pasta) -and -not (Test-KPastaProtegida $App.Pasta)) {
+        Get-ChildItem -LiteralPath $App.Pasta -Filter *.exe -Depth 1 -File -ErrorAction SilentlyContinue | Select-Object -First 40 })
+    $nomes = @($exes | ForEach-Object BaseName)
+    if ("$($App.IconeFonte)" -match '([^\\"]+)\.exe') { $nomes += $Matches[1] }
+    $marcas = @($exes | Where-Object { $_.BaseName -notmatch $genericos } | Select-Object -First 8 | ForEach-Object { $_.VersionInfo.CompanyName })
+    [pscustomobject]@{
+        Exes   = @($nomes | Where-Object { $_ -and $_.Length -ge 4 -and $_ -notmatch $genericos } | Sort-Object -Unique)
+        Marcas = @($marcas | Where-Object { $_ -and $_ -notmatch 'Microsoft' } | Sort-Object -Unique)
+    }
+}
+
+# O nome (pasta, chave, arquivo) é deste programa? Além do nome igual, reconhece:
+#   "Silhouette Studio 8", "Silhouette_Studio-v4.5"            versão no fim
+#   "Silhouette Studio Cache", "Silhouette Studio (backup)"    complemento conhecido
+#   "com.aspexsoftware.Silhouette_Studio.8"                    identificador de fabricante (macOS, Java, Store)
+# Qualquer outra palavra a mais quer dizer outro programa ("Visual Studio Code" não é o "Visual Studio").
+function Test-KNomeRastro([string]$Nome, [string[]]$Produto) {
+    if (-not $Nome -or -not $Produto) { return $false }
+    # A maioria dos nomes nem contém o do programa: sai logo (são milhares por busca)
+    $junto = $Nome.ToLowerInvariant() -replace '[^a-z0-9]', ''
+    $tem = $false
+    foreach ($p in $Produto) { if ($junto -eq $p) { return $true }; if ($junto.Contains($p)) { $tem = $true } }
+    if (-not $tem) { return $false }
+    $extra = '^(v?\d+|x64|x86|win|win32|win64|windows|cache|caches|data|dados|log|logs|setting|settings|config|configs|configuration|preferences|prefs|user|users|backup|backups|bak|old|temp|tmp|crash|crashes|crashpad|crashreports|reports|dumps|updater|update|updates|installer|setup|helper|profile|profiles|app|application|beta|alpha|trial|roaming|local|default)$'
+    $casa = {
+        param([string[]]$Partes)
+        $junto = ''
+        for ($i = 0; $i -lt $Partes.Count; $i++) {
+            $junto += $Partes[$i]
+            if ($junto.Length -lt 5 -or $Produto -notcontains $junto) { continue }
+            if (-not @($Partes | Select-Object -Skip ($i + 1) | Where-Object { $_ -notmatch $extra }).Count) { return $true }
+        }
+        $false
+    }
+    $min = $Nome.ToLowerInvariant()
+    if (& $casa @($min -split '[^a-z0-9]+' | Where-Object { $_ })) { return $true }
+    # Identificador com pontos: a partir de cada segmento (o primeiro é com/org/net ou o fabricante)
+    $seg = @($min -split '\.')
+    for ($s = 1; $s -lt $seg.Count; $s++) {
+        if (& $casa @(($seg[$s..($seg.Count - 1)] -join ' ') -split '[^a-z0-9]+' | Where-Object { $_ })) { return $true }
+    }
+    $false
+}
+
+# Confiança: Alta = sai marcado. Média = revise. Classe separa o porquê do Média:
+#   Dados = configurações, presets e cache deste programa (o botão "Limpeza total" marca)
+#   Conferir = documentos, item sem o nome do programa ou dividido com outro (só à mão)
 function Get-KRastrosApp {
     param([Parameter(Mandatory)]$App, [switch]$Forcado)
     $pal = Get-KPalavrasApp $App
-    $outras = @(Get-KAppsInstalados | Where-Object { $_.Pasta -and $_.Nome -ne $App.Nome } | ForEach-Object { $_.Pasta.TrimEnd('\') })
+    $pistas = if ($App.PSObject.Properties['Pistas'] -and $App.Pistas) { $App.Pistas } else { Get-KPistasApp $App }
+    $editores = @(@($pal.Editor) + @($pistas.Marcas | ForEach-Object { ConvertTo-KChaveNome ($_ -replace ',?\s+(Inc\.?|LLC|Ltd\.?|Limited|Corporation|Corp\.?|GmbH|Co\.?|S\.A\.)\s*$', '') } | Where-Object { $_.Length -ge 4 }) | Where-Object { $_ } | Sort-Object -Unique)
+    # Outros programas instalados: as pastas deles não se tocam, e nome repetido (outra versão) fica pra conferir
+    $demais = @(Get-KAppsInstalados -SemStore | Where-Object { $_.Chave -ne $App.Chave })
+    $outras = @($demais | Where-Object { $_.Pasta -and $_.Pasta.TrimEnd('\') -ne "$($App.Pasta)".TrimEnd('\') } | ForEach-Object { $_.Pasta.TrimEnd('\') } | Sort-Object -Unique)
+    $dosOutros = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($d in $demais) { foreach ($n in (Get-KPalavrasApp $d).Produto) { [void]$dosOutros.Add($n) } }
+    $dividido = [bool]@($pal.Produto | Where-Object { $dosOutros.Contains($_) }).Count
+
     $achados = New-Object System.Collections.Generic.List[object]
     $vistos = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $add = {
-        param($Tipo, $Caminho, $Confianca, $Obs = '', $Origem)
+        param($Tipo, $Caminho, $Confianca, $Obs = '', $Origem, $Classe)
         if (-not $vistos.Add("$Tipo|$Caminho")) { return }
         # Não mexe em pasta que contém (ou é) a pasta de outro programa ainda instalado
         if ($Tipo -eq 'Pasta' -and @($outras | Where-Object { $_ -eq $Caminho -or (Test-KDentro $_ $Caminho) })) { return }
         $tam = if ($Tipo -eq 'Pasta') { Get-KTamanhoPasta $Caminho } elseif ($Tipo -in 'Arquivo', 'Atalho') { (Get-Item -LiteralPath $Caminho -Force -ErrorAction SilentlyContinue).Length } else { 0 }
-        $o = [pscustomobject]@{ Tipo = $Tipo; Caminho = $Caminho; Confianca = $Confianca; Obs = $Obs; Bytes = [double]$tam; Tamanho = (Format-KTamanho $tam) }
+        if (-not $Classe) { $Classe = if ($Confianca -eq 'Alta') { 'Certo' } else { 'Conferir' } }
+        $o = [pscustomobject]@{ Tipo = $Tipo; Caminho = $Caminho; Confianca = $Confianca; Classe = $Classe; Obs = $Obs; Bytes = [double]$tam; Tamanho = (Format-KTamanho $tam) }
         if ($Origem) { foreach ($p in 'Chave', 'Nomes', 'Padrao', 'Lista') { if ($Origem.PSObject.Properties[$p]) { $o | Add-Member $p $Origem.$p } } }
         $achados.Add($o)
     }
-    $casa = { param($n) $pal.Produto -contains (ConvertTo-KChaveNome $n) }
-    $dadosUsuario = { param($c) $c -like "$env:APPDATA\*" -or $c -like "$env:LOCALAPPDATA\*" -or $c -like "$env:USERPROFILE\AppData\LocalLow\*" -or $c -like "$env:USERPROFILE\Documents\*" }
+    $casa = { param($n) Test-KNomeRastro $n $pal.Produto }
+    # Item com o nome do programa: $Tem = Certo, Dados ou Conferir. Com outra versão instalada, tudo vira Conferir.
+    $porNome = {
+        param($Tipo, $Caminho, $Tem, $Obs)
+        if ($dividido) { & $add $Tipo $Caminho 'Média' 'outra versão deste programa continua instalada e pode usar' $null 'Conferir' }
+        elseif ($Tem -eq 'Certo') { & $add $Tipo $Caminho 'Alta' $Obs }
+        else { & $add $Tipo $Caminho 'Média' $Obs $null $Tem }
+    }
+    $sub = { param($p) try { [IO.Directory]::GetDirectories($p) } catch { @() } }
+    $arqs = { param($p) try { [IO.Directory]::GetFiles($p) } catch { @() } }
 
     # Pasta de instalação
     if ($App.Pasta -and (Test-Path -LiteralPath $App.Pasta) -and -not (Test-KPastaProtegida $App.Pasta)) { & $add 'Pasta' $App.Pasta 'Alta' 'pasta de instalação' }
 
-    # Pastas com o nome do programa (direto ou dentro da pasta do fabricante)
-    $raizes = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs",
-                "$env:USERPROFILE\AppData\LocalLow", "$env:USERPROFILE\Documents", "$env:ProgramFiles\Common Files", "${env:ProgramFiles(x86)}\Common Files",
-                $env:TEMP, "$env:PUBLIC\Documents") |
-              Where-Object { $_ -and (Test-Path $_) } | Sort-Object -Unique
+    # Pastas e arquivos com o nome do programa, em todas as contas do PC
+    $dadosTxt = 'configurações, presets e cache do programa'
+    $raizes = New-Object System.Collections.Generic.List[object]
+    $raiz = { param($Pasta, $Tem, $Obs, $Fundo) if ($Pasta -and (Test-Path -LiteralPath $Pasta)) { $raizes.Add(@{ Pasta = $Pasta; Tem = $Tem; Obs = $Obs; Fundo = $Fundo; Pessoal = ($Pasta -match '^[A-Z]:\\Users\\[^\\]+$') }) } }
+    foreach ($p in $env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:ProgramFiles\Common Files", "${env:ProgramFiles(x86)}\Common Files") { & $raiz $p 'Certo' '' $false }
+    & $raiz $env:ProgramData 'Certo' 'dados do programa (todas as contas)' $true
+    & $raiz "$env:PUBLIC\Documents" 'Conferir' 'documentos públicos: podem ter arquivos seus' $false
+    & $raiz "$env:SystemRoot\Temp" 'Certo' 'temporários' $false
+    foreach ($u in @(@(Get-KPastasUsuarios) + @($env:USERPROFILE) | Sort-Object -Unique)) {
+        $de = if ($u -ne $env:USERPROFILE) { " (conta $(Split-Path $u -Leaf))" } else { '' }
+        & $raiz "$u\AppData\Roaming" 'Dados' "$dadosTxt$de" $true
+        & $raiz "$u\AppData\Local" 'Dados' "$dadosTxt$de" $true
+        & $raiz "$u\AppData\LocalLow" 'Dados' "$dadosTxt$de" $true
+        & $raiz "$u\AppData\Local\Programs" 'Certo' "instalação só pra uma conta$de" $false
+        & $raiz "$u\AppData\Local\Temp" 'Certo' "temporários$de" $false
+        foreach ($v in 'Program Files', 'Program Files (x86)', 'ProgramData') { & $raiz "$u\AppData\Local\VirtualStore\$v" 'Dados' "configurações que o Windows desviou (VirtualStore)$de" $true }
+        & $raiz $u 'Dados' "$dadosTxt$de" $false
+        & $raiz "$u\Documents" 'Conferir' "Documentos: pode ter projetos seus$de" $false
+    }
+    # "Documentos" pode estar no OneDrive ou em outra unidade
+    $docs = [Environment]::GetFolderPath('MyDocuments')
+    if ($docs -and $docs -ne "$env:USERPROFILE\Documents") { & $raiz $docs 'Conferir' 'Documentos: pode ter projetos seus' $false }
+
+    $pularFundo = 'Microsoft', 'Packages', 'Temp', 'Programs', 'VirtualStore', 'Package Cache', 'K-Bench', 'CrashDumps', 'D3DSCache', 'Application Data', 'Dados de Aplicativos', 'Temporary Internet Files', 'History', 'Histórico'
     foreach ($r in $raizes) {
-        foreach ($d in Get-ChildItem -LiteralPath $r -Directory -Force -ErrorAction SilentlyContinue) {
-            $user = (& $dadosUsuario $d.FullName) -and -not (Test-KDentro $d.FullName $env:TEMP)   # temporário pode sair sem medo
-            if (& $casa $d.Name) {
-                & $add 'Pasta' $d.FullName $(if ($user) { 'Média' } else { 'Alta' }) $(if ($user) { 'dados/configurações do usuário' } else { '' })
-            } elseif ($pal.Editor -contains (ConvertTo-KChaveNome $d.Name)) {
-                $filhos = @(Get-ChildItem -LiteralPath $d.FullName -Force -ErrorAction SilentlyContinue)
-                $doApp = @($filhos | Where-Object { $_.PSIsContainer -and (& $casa $_.Name) })
-                foreach ($f in $doApp) { & $add 'Pasta' $f.FullName $(if ($user) { 'Média' } else { 'Alta' }) $(if ($user) { 'dados/configurações do usuário' } else { '' }) }
-                # Pasta do fabricante que vai ficar vazia
-                if ($filhos.Count -eq 0 -or ($doApp.Count -and $doApp.Count -eq $filhos.Count)) {
-                    & $add 'Pasta' $d.FullName 'Média' $(if ($user) { 'dados/configurações do usuário' } else { 'pasta do fabricante (ficaria vazia)' })
-                }
+        foreach ($d in & $sub $r.Pasta) {
+            $n = [IO.Path]::GetFileName($d)
+            if (& $casa $n) {
+                # Solta na pasta pessoal: ".programa" é configuração; "Programa" pode ser do usuário (um cofre do Obsidian)
+                if ($r.Pessoal -and -not $n.StartsWith('.')) { & $porNome 'Pasta' $d 'Conferir' 'na sua pasta pessoal: pode ter arquivos seus' }
+                else { & $porNome 'Pasta' $d $r.Tem $r.Obs }
+                continue
             }
+            $doFabricante = $editores -contains (ConvertTo-KChaveNome $n)
+            if (-not $doFabricante -and (-not $r.Fundo -or $n -in $pularFundo)) { continue }
+            # Dentro da pasta do fabricante; nas de dados, também dentro de qualquer outra (o nome do fabricante lá nem sempre é o do registro)
+            $filhos = @(& $sub $d)
+            $doApp = @($filhos | Where-Object { & $casa ([IO.Path]::GetFileName($_)) })
+            foreach ($f in $doApp) { & $porNome 'Pasta' $f $(if ($doFabricante -or $r.Tem -ne 'Certo') { $r.Tem } else { 'Dados' }) $r.Obs }
+            # Pasta do fabricante que vai ficar vazia
+            if ($doFabricante -and $doApp.Count -eq $filhos.Count -and -not @(& $arqs $d).Count) {
+                & $add 'Pasta' $d 'Média' 'pasta do fabricante (ficaria vazia)' $null $(if ($dividido) { 'Conferir' } else { 'Dados' })
+            }
+        }
+        # Arquivo solto (Programa.ini, Programa_settings.xml). Em Documentos, Program Files e pasta pessoal, não.
+        if ($r.Fundo -or $r.Obs -like 'temporários*') {
+            foreach ($f in & $arqs $r.Pasta) { if (& $casa ([IO.Path]::GetFileNameWithoutExtension($f))) { & $porNome 'Arquivo' $f $r.Tem $r.Obs } }
         }
     }
 
-    # Registro: HKLM\SOFTWARE, WOW6432Node e HKCU\Software
-    foreach ($r in 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\Software') {
-        foreach ($k in Get-ChildItem $r -ErrorAction SilentlyContinue) {
-            if (& $casa $k.PSChildName) { & $add 'Chave' $k.Name 'Alta' }
-            elseif ($pal.Editor -contains (ConvertTo-KChaveNome $k.PSChildName)) {
-                $sub = @(Get-ChildItem $k.PSPath -ErrorAction SilentlyContinue)
-                $doApp = @($sub | Where-Object { & $casa $_.PSChildName })
-                foreach ($s in $doApp) { & $add 'Chave' $s.Name 'Alta' }
-                $temValores = @((Get-Item $k.PSPath -ErrorAction SilentlyContinue).Property).Count
-                if (-not $temValores -and ($sub.Count -eq 0 -or ($doApp.Count -and $doApp.Count -eq $sub.Count))) { & $add 'Chave' $k.Name 'Média' 'chave do fabricante (ficaria vazia)' }
+    # App da Store do mesmo programa que já saiu, mas deixou os dados
+    $pacotes = $null
+    foreach ($d in & $sub "$env:LOCALAPPDATA\Packages") {
+        $fam = [IO.Path]::GetFileName($d)
+        if (-not (& $casa (($fam -split '_')[0]))) { continue }
+        if ($null -eq $pacotes) { $pacotes = @(Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object PackageFamilyName) }
+        if ($pacotes -notcontains $fam) { & $porNome 'Pasta' $d 'Dados' 'dados da versão da Microsoft Store' }
+    }
+
+    # O que o Windows guarda por .exe: despejos de erro, relatórios de falha e o Prefetch
+    $exes = @(@($pistas.Exes) + @($App.Nome) | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique)
+    foreach ($u in @(Get-KPastasUsuarios)) {
+        foreach ($f in & $arqs "$u\AppData\Local\CrashDumps") { if ([IO.Path]::GetFileName($f) -match '^(.+)\.exe\.\d+\.dmp$' -and $exes -contains $Matches[1].ToLowerInvariant()) { & $porNome 'Arquivo' $f 'Certo' 'despejo de erro do programa' } }
+    }
+    foreach ($w in "$env:ProgramData\Microsoft\Windows\WER\ReportArchive", "$env:ProgramData\Microsoft\Windows\WER\ReportQueue", "$env:LOCALAPPDATA\Microsoft\Windows\WER\ReportArchive", "$env:LOCALAPPDATA\Microsoft\Windows\WER\ReportQueue") {
+        foreach ($d in & $sub $w) {
+            # AppCrash_<exe cortado em ~20 letras>_<hash>_...
+            if ([IO.Path]::GetFileName($d) -notmatch '^\w+?_(.{6,}?)_[0-9a-f]{16,}') { continue }
+            $x = $Matches[1].ToLowerInvariant()
+            if (@($exes | Where-Object { "$_.exe" -eq $x -or ($x.Length -ge 15 -and "$_.exe".StartsWith($x)) }).Count) { & $porNome 'Pasta' $d 'Certo' 'relatório de falha do programa' }
+        }
+    }
+    foreach ($f in & $arqs "$env:SystemRoot\Prefetch") { if ([IO.Path]::GetFileName($f) -match '^(.+)\.EXE-[0-9A-F]{8}\.pf$' -and $exes -contains $Matches[1].ToLowerInvariant()) { & $porNome 'Arquivo' $f 'Certo' 'histórico de abertura (Prefetch)' } }
+
+    # Registro: máquina, esta conta e as outras contas que estiverem carregadas
+    $regs = @('HKEY_LOCAL_MACHINE\SOFTWARE', 'HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node', 'HKEY_CURRENT_USER\Software')
+    $eu = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $regs += @([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -match '^S-1-5-21-[\d-]+$' -and $_ -ne $eu } | ForEach-Object { "HKEY_USERS\$_\Software" })
+    foreach ($b in $regs) {
+        $k = Open-KReg $b
+        if (-not $k) { continue }
+        $tem = if ($b -like 'HKEY_LOCAL*') { 'Certo' } else { 'Dados' }
+        $obs = if ($tem -eq 'Dados') { $dadosTxt } else { '' }
+        foreach ($n in $k.GetSubKeyNames()) {
+            if ($n -in 'Microsoft', 'Classes', 'Policies', 'Wow6432Node', 'Windows', 'Clients', 'RegisteredApplications', 'K-Bench') { continue }
+            if (& $casa $n) { & $porNome 'Chave' "$b\$n" $tem $obs; continue }
+            $doFabricante = $editores -contains (ConvertTo-KChaveNome $n)
+            $filhos = @(Get-KSubChavesReg $k $n)
+            $doApp = @($filhos | Where-Object { & $casa $_ })
+            foreach ($s in $doApp) { & $porNome 'Chave' "$b\$n\$s" $(if ($doFabricante) { $tem } else { 'Dados' }) $obs }
+            if ($doFabricante -and $doApp.Count -eq $filhos.Count) {
+                $fk = try { $k.OpenSubKey($n) } catch { $null }
+                if ($fk) { if (-not $fk.ValueCount) { & $add 'Chave' "$b\$n" 'Média' 'chave do fabricante (ficaria vazia)' $null $(if ($dividido) { 'Conferir' } else { 'Dados' }) }; $fk.Close() }
             }
         }
+        $k.Close()
     }
     if ($App.ChavePS -and (Test-Path -LiteralPath $App.ChavePS)) { & $add 'Chave' $App.Chave $(if ($Forcado) { 'Alta' } else { 'Média' }) 'entrada em Programas instalados' }
 
@@ -317,54 +455,62 @@ function Get-KRastrosApp {
                 "$env:PUBLIC\Desktop", [Environment]::GetFolderPath('Desktop')) | Where-Object { Test-Path $_ }
     foreach ($l in $locais) {
         foreach ($d in Get-ChildItem -LiteralPath $l -Directory -Recurse -Force -ErrorAction SilentlyContinue) {
-            if (& $casa $d.Name) { & $add 'Pasta' $d.FullName 'Alta' 'pasta no Menu Iniciar' }
+            if (& $casa $d.Name) {
+                # Na Área de Trabalho, uma pasta com o nome do programa é do usuário
+                if ($l -like '*\Start Menu\*') { & $porNome 'Pasta' $d.FullName 'Certo' 'pasta no Menu Iniciar' }
+                else { & $add 'Pasta' $d.FullName 'Média' 'pasta na Área de Trabalho: pode ter arquivos seus' }
+            }
         }
         foreach ($f in Get-ChildItem -LiteralPath $l -Filter *.lnk -Recurse -Force -ErrorAction SilentlyContinue) {
             $alvo = try { $sh.CreateShortcut($f.FullName).TargetPath } catch { '' }
-            if (($App.Pasta -and $alvo -and (Test-KDentro $alvo $App.Pasta)) -or (& $casa $f.BaseName)) { & $add 'Atalho' $f.FullName 'Alta' }
+            if ($App.Pasta -and $alvo -and (Test-KDentro $alvo $App.Pasta)) { & $add 'Atalho' $f.FullName 'Alta' }
+            elseif ((& $casa $f.BaseName) -and -not ($alvo -and (Test-Path -LiteralPath $alvo))) { & $porNome 'Atalho' $f.FullName 'Certo' '' }
         }
     }
 
-    if ($App.Pasta) {
-        # Serviços e drivers rodando de dentro da pasta do programa
-        foreach ($s in Get-CimInstance Win32_Service -ErrorAction SilentlyContinue) {
-            if ("$($s.PathName)" -like "*$($App.Pasta)\*") { & $add 'Serviço' $s.Name 'Alta' $s.DisplayName }
+    # Inicialização automática (os serviços saem na varredura profunda)
+    foreach ($rk in 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run') {
+        $k = Open-KReg $rk
+        if (-not $k) { continue }
+        foreach ($v in $k.GetValueNames()) {
+            if ($App.Pasta -and (Test-KRefPastas "$($k.GetValue($v))" @($App.Pasta.TrimEnd('\').ToLowerInvariant()))) { & $add 'Inicialização' "$rk|$v" 'Alta' }
+            elseif (& $casa $v) { & $porNome 'Inicialização' "$rk|$v" 'Certo' '' }
         }
-        # Inicialização automática
-        foreach ($rk in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run') {
-            $props = Get-ItemProperty $rk -ErrorAction SilentlyContinue
-            if (-not $props) { continue }
-            foreach ($pp in $props.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }) {
-                if ("$($pp.Value)" -like "*$($App.Pasta)\*" -or (& $casa $pp.Name)) { & $add 'Inicialização' "$((Get-Item $rk).Name)|$($pp.Name)" 'Alta' }
-            }
-        }
+        $k.Close()
     }
     # Tarefas agendadas que rodam algo da pasta do programa ou têm o nome dele
-    foreach ($t in Get-ScheduledTask -ErrorAction SilentlyContinue) {
-        if ($t.TaskPath -like '\Microsoft\*') { continue }
-        $execs = @($t.Actions | ForEach-Object { "$($_.Execute) $($_.Arguments)" }) -join ' '
-        if (($App.Pasta -and $execs -like "*$($App.Pasta)\*") -or (& $casa $t.TaskName) -or
-            @($pal.Produto | Where-Object { $_.Length -ge 5 -and (ConvertTo-KChaveNome $t.TaskName).StartsWith($_) }).Count) {
-            & $add 'Tarefa' "$($t.TaskPath)$($t.TaskName)" 'Alta'
+    foreach ($t in Get-KTarefasTerceiros) {
+        $execs = @($t.Acoes | ForEach-Object { "$($_.Execute) $($_.Arguments)" }) -join ' '
+        if ($App.Pasta -and (Test-KRefPastas $execs @($App.Pasta.TrimEnd('\').ToLowerInvariant()))) { & $add 'Tarefa' "$($t.TaskPath)$($t.TaskName)" 'Alta' }
+        elseif ((& $casa $t.TaskName) -or @($pal.Produto | Where-Object { $_.Length -ge 5 -and (ConvertTo-KChaveNome $t.TaskName).StartsWith($_) }).Count) {
+            & $porNome 'Tarefa' "$($t.TaskPath)$($t.TaskName)" 'Certo' ''
         }
     }
 
     # Varredura profunda: tudo que aponta pra pasta do programa (COM, tipos de arquivo, menu do botão
     # direito, extensões do Explorer, App Paths, drivers, firewall, PATH, histórico do Windows)
-    $pastasAlta = @(@($App.Pasta) + @($achados | Where-Object { $_.Tipo -eq 'Pasta' -and $_.Confianca -eq 'Alta' -and $_.Obs -ne 'pasta no Menu Iniciar' } | ForEach-Object Caminho))
-    $pastasMedia = @($achados | Where-Object { $_.Tipo -eq 'Pasta' -and $_.Confianca -ne 'Alta' } | ForEach-Object Caminho)
+    $deInstalacao = { $_.Tipo -eq 'Pasta' -and $_.Obs -notmatch '^(pasta n|temporários|relatório)' }
+    $pastasAlta = @(@($App.Pasta) + @($achados | Where-Object $deInstalacao | Where-Object Confianca -eq 'Alta' | ForEach-Object Caminho))
+    $pastasMedia = @($achados | Where-Object $deInstalacao | Where-Object Classe -eq 'Dados' | ForEach-Object Caminho)
     foreach ($x in Get-KRastrosProfundos -Pastas $pastasAlta -PastasMedia $pastasMedia -Palavras $pal.Produto) { & $add $x.Tipo $x.Caminho $x.Confianca $x.Obs $x }
     # O que o K-Bench anotou quando instalou este programa pela aba Pacotes
-    foreach ($x in Get-KRastrosInstalacao $App $pal.Produto) { & $add $x.Tipo $x.Caminho $x.Confianca $x.Obs }
+    foreach ($x in Get-KRastrosInstalacao $App $pal.Produto) {
+        # Outro programa se atualizou no mesmo minuto: o que está na pasta dele, ou é a entrada dele, não é rastro deste
+        if ($x.Tipo -in 'Pasta', 'Atalho' -and @($outras | Where-Object { Test-KDentro $x.Caminho $_ }).Count) { continue }
+        if ($x.Tipo -eq 'Chave' -and @($demais | Where-Object { $_.Chave -eq $x.Caminho }).Count) { continue }
+        & $add $x.Tipo $x.Caminho $x.Confianca $x.Obs $null $x.Classe
+    }
 
-    # Remove itens que estão dentro de uma pasta ou chave já listada (saem junto)
-    $pastas = @($achados | Where-Object Tipo -eq 'Pasta' | ForEach-Object Caminho)
-    $chaves = @($achados | Where-Object Tipo -eq 'Chave' | ForEach-Object Caminho)
+    # Remove itens que estão dentro de uma pasta ou chave já listada (saem junto). Só vale se a de fora for
+    # pelo menos tão certa quanto a de dentro: senão, manter a de fora esconderia um rastro certo.
+    $peso = @{ Certo = 2; Dados = 1; Conferir = 0 }
+    $pastas = @($achados | Where-Object Tipo -eq 'Pasta')
+    $chaves = @($achados | Where-Object Tipo -eq 'Chave')
     @($achados | Where-Object {
-        $c = $_.Caminho
+        $c = $_.Caminho; $p = $peso[$_.Classe]
         $alvo = if ($_.Tipo -eq 'Valor') { $_.Chave } elseif ($_.Tipo -eq 'Chave') { $c }
-        -not ($_.Tipo -in 'Pasta', 'Arquivo', 'Atalho' -and @($pastas | Where-Object { Test-KDentro $c $_ }).Count) -and
-        -not ($alvo -and @($chaves | Where-Object { Test-KDentro $alvo $_ -or ($_ -eq $alvo -and $c -ne $_) }).Count)
+        -not ($_.Tipo -in 'Pasta', 'Arquivo', 'Atalho' -and @($pastas | Where-Object { $peso[$_.Classe] -ge $p -and (Test-KDentro $c $_.Caminho) }).Count) -and
+        -not ($alvo -and @($chaves | Where-Object { $peso[$_.Classe] -ge $p -and ((Test-KDentro $alvo $_.Caminho) -or ($_.Caminho -eq $alvo -and $c -ne $_.Caminho)) }).Count)
     })
 }
 
@@ -385,9 +531,11 @@ function Remove-KRastros {
         if ($exe -and @($pastas | Where-Object { Test-KDentro $exe $_ }).Count) { Write-KLog "Encerrando $($pr.ProcessName)" Detalhe; try { $pr.Kill() } catch {} }
     }
 
-    foreach ($it in $Itens | Sort-Object { $ordem[$_.Tipo] }) {
+    # Dentro de cada tipo, do mais fundo pro mais raso (a pasta do fabricante sai depois da do programa)
+    foreach ($it in $Itens | Sort-Object { $ordem[$_.Tipo] }, { -"$($_.Caminho)".Length }) {
         $i++
         try {
+            if ($it.Tipo -in 'Pasta', 'Arquivo', 'Atalho' -and -not (Test-Path -LiteralPath $it.Caminho)) { continue }   # já saiu junto com outra
             switch ($it.Tipo) {
                 'Serviço' {
                     & reg.exe export "HKLM\SYSTEM\CurrentControlSet\Services\$($it.Caminho)" (Join-Path $bk "servico_$i.reg") /y 2>&1 | Out-Null
@@ -516,7 +664,7 @@ function Restore-KRastros([Parameter(Mandatory)][string]$Pasta) {
 
 # Fluxo completo pra linha de comando: desinstala, caça rastros e remove os de confiança alta
 function Invoke-KDesinstalacaoCompleta {
-    param([Parameter(Mandatory)][string]$Nome, [switch]$Forcar, [bool]$Silencioso = $true)
+    param([Parameter(Mandatory)][string]$Nome, [switch]$Forcar, [bool]$Silencioso = $true, [switch]$Total)   # Total: leva também configurações e presets
     $apps = @(Get-KAppsInstalados | Where-Object { $_.Nome -like $Nome -or $_.Nome -eq $Nome })
     if ($apps.Count -ne 1) {
         if (-not $apps) { Write-KLog "Nenhum programa instalado com o nome '$Nome' (veja -ListarInstalados; aceita curinga *)" Erro }
@@ -528,9 +676,11 @@ function Invoke-KDesinstalacaoCompleta {
     if ($st -eq 'AindaInstalado' -and -not $Forcar) { Write-KLog 'Nada removido. Use -Forcar pra limpar os rastros mesmo assim.' Aviso; return }
     if ($app.Tipo -in 'Store', 'Winget') { return }
     $r = @(Get-KRastrosApp $app -Forcado:($st -ne 'Removido'))
-    foreach ($x in $r) { Write-KLog ("[{0}] {1}: {2} {3}" -f $x.Confianca, $x.Tipo, $x.Caminho, $x.Obs) Detalhe }
-    $alta = @($r | Where-Object Confianca -eq 'Alta')
+    foreach ($x in $r) { Write-KLog ("[{0}] {1}: {2} {3}" -f $x.Classe, $x.Tipo, $x.Caminho, $x.Obs) Detalhe }
+    $alta = @($r | Where-Object { $_.Classe -eq 'Certo' -or ($Total -and $_.Classe -eq 'Dados') })
     if ($alta) { Remove-KRastros $alta $app.Nome | Out-Null } else { Write-KLog 'Nenhum rastro de confiança alta' OK }
-    $media = @($r | Where-Object Confianca -ne 'Alta').Count
-    if ($media) { Write-KLog "$media item(ns) de confiança média ficaram (dados do usuário etc.); revise na aba Programas." Info }
+    $dados = if ($Total) { 0 } else { @($r | Where-Object Classe -eq 'Dados').Count }
+    $conf = @($r | Where-Object Classe -eq 'Conferir').Count
+    if ($dados) { Write-KLog "$dados item(ns) de configurações, presets e cache ficaram. Pra reinstalar do zero, use -LimpezaTotal." Info }
+    if ($conf) { Write-KLog "$conf item(ns) pra conferir ficaram (documentos ou dúvida); revise na aba Programas." Info }
 }

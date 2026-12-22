@@ -59,7 +59,7 @@ function Clear-KTemporarios {
 
 # ── cleanmgr ───────────────────────────────────────────────────
 function Invoke-KCleanmgr {
-    param([int]$TimeoutMin = 30)
+    param([int]$TimeoutMin = 15, [int]$ParadoSeg = 120)
     Write-KLog 'Limpeza de Disco (cleanmgr)' Titulo
     $sageset = 64
     $flag    = 'StateFlags{0:D4}' -f $sageset
@@ -75,10 +75,18 @@ function Invoke-KCleanmgr {
         Set-ItemProperty -Path $_.PSPath -Name $flag -Value $valor -Type DWord -ErrorAction SilentlyContinue
     }
     $proc = Start-Process cleanmgr.exe -ArgumentList "/sagerun:$sageset" -PassThru -WindowStyle Hidden
-    $proc | Wait-Process -Timeout ($TimeoutMin * 60) -ErrorAction SilentlyContinue
+    # O cleanmgr às vezes abre uma janela que ninguém vê e fica parado pra sempre. Sinal de vida: a CPU dele
+    # e a de quem trabalha pra ele (o TiWorker faz a parte do Windows Update). Parado por 2 min = travou.
+    $fim = (Get-Date).AddMinutes($TimeoutMin); $ultima = -1.0; $mudou = Get-Date
+    while (-not $proc.WaitForExit(3000)) {
+        $cpu = 0.0
+        foreach ($p in Get-Process -Name cleanmgr, TiWorker, dismhost -ErrorAction SilentlyContinue) { try { $cpu += $p.TotalProcessorTime.TotalSeconds } catch {} }
+        if ([math]::Abs($cpu - $ultima) -gt 0.05) { $ultima = $cpu; $mudou = Get-Date }
+        if ((Get-Date) -gt $fim -or ((Get-Date) - $mudou).TotalSeconds -ge $ParadoSeg) { break }
+    }
     if (-not $proc.HasExited) {
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-        Write-KLog "cleanmgr travou e foi encerrado após $TimeoutMin min" Aviso
+        Write-KLog 'A Limpeza de Disco do Windows parou de responder e foi encerrada (as outras etapas continuam)' Aviso
     } else {
         Write-KLog 'Limpeza de disco concluída' OK
     }
@@ -289,7 +297,7 @@ function Invoke-KManutencao {
         Step-KEtapa ($todas | Where-Object Id -eq $e).Nome
         try {
             switch ($e) {
-                'PontoRestauracao' { Write-KLog 'Ponto de restauração' Titulo; New-KPontoRestauracao "K-Bench - manutenção $Modo" | Out-Null }
+                'PontoRestauracao' { Write-KLog 'Ponto de restauração' Titulo; New-KPontoRestauracao "K-Bench - manutenção $Modo" -Novo | Out-Null }
                 'Temporarios'      { Clear-KTemporarios }
                 'Cleanmgr'         { Invoke-KCleanmgr }
                 'Componentes'      { Invoke-KLimpezaComponentes }

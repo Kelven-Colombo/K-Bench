@@ -4,7 +4,7 @@
 
 if (-not $global:KB) {
     $global:KB = [hashtable]::Synchronized(@{
-        Versao     = '1.4.3'
+        Versao     = '1.5.0'
         Raiz       = Join-Path $env:ProgramData 'K-Bench'
         LogFile    = $null
         LogSink    = $null      # ConcurrentQueue quando a GUI está ativa
@@ -191,8 +191,27 @@ function Get-KDownload {
 }
 
 # ── Ponto de restauração ───────────────────────────────────────
+# Criar um ponto leva de 10 s a mais de 1 min. Se o K-Bench já fez um há pouco (e o PC não reiniciou desde então),
+# ele serve: volta o PC pra antes das duas coisas, e cada ajuste ainda tem o próprio desfazer.
+# -Novo: sempre cria (drivers, manutenção completa).
+function Get-KPontoRecente([int]$Minutos = 60) {
+    try {
+        $boot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
+        $limite = (Get-Date).AddMinutes(-$Minutos)
+        if ($boot -gt $limite) { $limite = $boot }
+        Get-CimInstance -Namespace root/default -ClassName SystemRestore -ErrorAction Stop | ForEach-Object {
+            $d = [Management.ManagementDateTimeConverter]::ToDateTime($_.CreationTime)
+            if ($_.Description -like 'K-Bench*' -and $d -gt $limite) { [pscustomobject]@{ Descricao = $_.Description; Data = $d } }
+        } | Sort-Object Data -Descending | Select-Object -First 1
+    } catch { $null }
+}
+
 function New-KPontoRestauracao {
-    param([string]$Descricao = 'K-Bench')
+    param([string]$Descricao = 'K-Bench', [switch]$Novo)
+    if (-not $Novo -and ($p = Get-KPontoRecente)) {
+        Write-KLog "Ponto de restauração das $($p.Data.ToString('HH:mm')) ainda serve ($($p.Descricao))" Detalhe
+        return $true
+    }
     $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
     $freqAntiga = (Get-ItemProperty $k -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
     try {

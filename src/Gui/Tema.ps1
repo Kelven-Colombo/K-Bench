@@ -124,6 +124,11 @@ function Set-KBarraTitulo($Janela, [bool]$Claro, [string]$Fundo) {
 
 # Liga uma propriedade a uma cor do tema (acompanha a troca de tema)
 function Set-KCor($Elemento, [string]$Propriedade, [string]$Nome) {
-    $dp = $Elemento.GetType().GetField("${Propriedade}Property", [Reflection.BindingFlags]'Public, Static, FlattenHierarchy').GetValue($null)
+    # A procura por reflexão é a parte cara e a lista grande pede centenas de vezes: guarda por tipo
+    if (-not $script:KPropsCor) { $script:KPropsCor = @{} }
+    $tipo = $Elemento.GetType()
+    $ch = "$($tipo.FullName)|$Propriedade"
+    $dp = $script:KPropsCor[$ch]
+    if (-not $dp) { $dp = $script:KPropsCor[$ch] = $tipo.GetField("${Propriedade}Property", [Reflection.BindingFlags]'Public, Static, FlattenHierarchy').GetValue($null) }
     $Elemento.SetResourceReference($dp, $Nome)
 }

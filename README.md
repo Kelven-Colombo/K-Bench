@@ -12,8 +12,8 @@ irm https://raw.githubusercontent.com/Kelven-Colombo/K-Bench/main/install.ps1 | 
 ```
 
 Ou baixe o **[K-Bench.exe](https://github.com/Kelven-Colombo/K-Bench/releases/latest/download/K-Bench.exe)**
-(bom pra levar no pendrive). Ele abre como administrador, pega a versão mais nova do GitHub e, sem internet,
-usa a cópia que vem dentro dele (`K-Bench.exe -Offline` força isso). Não é assinado: na primeira vez o Windows
+(bom pra levar no pendrive). Ele abre como administrador e guarda o programa em `C:\Program Files\K-Bench`; só baixa
+de novo quando sai versão nova. Sem internet, usa a cópia mais nova que tiver (`K-Bench.exe -Offline` nem procura). Não é assinado: na primeira vez o Windows
 mostra "o Windows protegeu o computador" → *Mais informações* → *Executar assim mesmo*.
 
 Ou, com o código local:
@@ -36,6 +36,7 @@ powershell -ExecutionPolicy Bypass -File .\kbench.ps1
 .\kbench.ps1 -ListarTweaks                       # situação de cada ajuste de debloat/otimização
 .\kbench.ps1 -Otimizar Recomendado               # aplica o que falta até o nível (Seguro/Recomendado/Agressivo)
 .\kbench.ps1 -Tweaks MouseSemAceleracao,ModoEscuro  /  -DesfazerTweaks Copilot  (-SoEstaConta: não grava no usuário padrão)
+.\kbench.ps1 -Dns Cloudflare                       # ou Google, Quad9, AdGuard...; Automatico volta ao que estava
 .\kbench.ps1 -Limite80 Desligar                    # Acer: limite de carga de 80% direto na BIOS (sem NitroSense)
 .\kbench.ps1 -Calibrar Iniciar                    # Acer: calibração da bateria pela BIOS (na tomada)
 .\kbench.ps1 -TesteConsumo                       # mede W parado / vídeo / navegação e checa o medidor da bateria
@@ -56,6 +57,7 @@ powershell -ExecutionPolicy Bypass -File .\kbench.ps1
 .\kbench.ps1 -Limpar Recomendado                 # ou -Limpar Temporarios,Navegadores,Inicializacao,...
 .\kbench.ps1 -ListarInstalados                   # tudo que está instalado (Painel de Controle + Store)
 .\kbench.ps1 -DesinstalarCompleto "Zoom*"        # desinstala e remove rastros de confiança alta: pastas, registro, tipos de arquivo, menu do botão direito, firewall, PATH (-Forcar: mesmo se o desinstalador falhar)
+.\kbench.ps1 -DesinstalarCompleto "Silhouette*" -LimpezaTotal   # leva também configurações, presets e cache (reinstalar do zero)
 ```
 
 Logs e relatórios ficam em `C:\ProgramData\K-Bench\logs`.
@@ -72,7 +74,8 @@ Logs e relatórios ficam em `C:\ProgramData\K-Bench\logs`.
 | `src\Bateria` | Bateria e energia: consumo real, suspensão, GPU dedicada, plano de energia e correções com desfazer |
 | `src\Gui` + `gui\MainWindow.xaml` | Interface WPF: `Gui.ps1` monta a janela, `Paginas\` tem uma página por arquivo, `Tarefas.ps1` roda o trabalho num conjunto de runspaces aberto uma vez só |
 | `build.ps1` | Junta tudo em `dist\kbench.ps1` (arquivo único da release) |
-| `tools\Test-KBench.ps1` | Testes rápidos sem alterar o sistema |
+| `tools\Test-KBench.ps1` | Testes sem alterar o sistema (~30 s, grupos ao mesmo tempo; `-Grupo Rastros` roda só um) |
+| `tools\Compare-KWinutil.ps1` | O que o WinUtil tem de ajuste e o K-Bench ainda não (rodar antes de cada versão) |
 | `tools\Preview-KGui.ps1` | Renderiza cada página da GUI em PNG (fora da tela) pra revisar o visual |
 
 Regras:
@@ -86,7 +89,8 @@ Regras:
 .\build.ps1
 ```
 
-Crie uma release no GitHub anexando `dist\kbench.ps1`. O `install.ps1` sempre baixa a última.
+Crie uma release no GitHub com a tag `vX.Y.Z` igual à versão do Core e os dois arquivos de `dist\` (`kbench.ps1` e
+`K-Bench.exe`): é pela tag que o lançador sabe que há versão nova. O `install.ps1` sempre baixa a última.
 
 ## Licença
 

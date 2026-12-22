@@ -84,9 +84,9 @@ function Show-KRastros {
     $u.PnlRastros.Children.Clear()
     $script:KInterruptoresRastros = @()
     $primeira = $true
-    foreach ($r in $Rastros | Sort-Object Programa, { if ($_.Confianca -eq 'Alta') { 0 } else { 1 } }, Tipo) {
+    foreach ($r in $Rastros | Sort-Object Programa, { @{ Certo = 0; Dados = 1; Conferir = 2 }[$_.Classe] }, Tipo) {
         $desc = (@($(if ($progs.Count -gt 1) { $r.Programa }), $r.Tipo, $r.Tamanho, $r.Obs) | Where-Object { $_ }) -join '  ·  '
-        $etq, $cor = if ($r.Confianca -eq 'Alta') { 'Rastro', 'Ok' } else { 'Revisar', 'Atencao' }
+        $etq, $cor = switch ($r.Classe) { 'Certo' { 'Rastro', 'Ok' } 'Dados' { 'Configurações', 'Marca' } default { 'Conferir', 'Atencao' } }
         $l = New-KLinhaInterruptor $r.Caminho $desc $r ($r.Confianca -eq 'Alta') $etq $cor $primeira
         $primeira = $false
         [void]$u.PnlRastros.Children.Add($l.Linha)
@@ -95,6 +95,7 @@ function Show-KRastros {
     $total = Format-KTamanho (($Rastros | Measure-Object Bytes -Sum).Sum)
     $de = if ($progs.Count -eq 1) { $progs[0] } else { "$($progs.Count) programas" }
     $u.TxtRastrosTitulo.Text = "$($Rastros.Count) rastro(s) de $de$(if ($total) { "  ·  $total" })"
+    $script:KBtnLimpezaTotal.Visibility = if (@($Rastros | Where-Object Classe -eq 'Dados').Count) { 'Visible' } else { 'Collapsed' }
     $u.BrdApps.Visibility = 'Collapsed'
     foreach ($b in 'BtnDesinstalar', 'BtnAppsAtualizar', 'BtnAppsRecarregar', 'BarSelApps') { $u[$b].Visibility = 'Collapsed' }
     $u.PnlRastrosPagina.Visibility = 'Visible'
@@ -192,7 +193,14 @@ function Initialize-KPaginaProgramas {
     $ui.RbAppsAtualizar.Add_Checked({ if ($script:KAppsLista) { Set-KFiltroApps } })
     Enable-KSelecaoPorClique $ui.DgApps
     Initialize-KBarraSelecao $ui.BarSelApps { $script:KUi.DgApps }
-    Initialize-KBarraSelecao $ui.BarSelRastros { $script:KUi.PnlRastros } -TextoPadrao 'Só os certos' -DicaPadrao 'Volta a marcar só os rastros com certeza (os de revisar ficam desmarcados)'
+    Initialize-KBarraSelecao $ui.BarSelRastros { $script:KUi.PnlRastros } -TextoPadrao 'Só os certos' -DicaPadrao 'Volta a marcar só os rastros com certeza (configurações e os de conferir ficam desmarcados)'
+    # Marca também configurações, presets e cache (pra reinstalar do zero). O que é pra conferir continua à mão.
+    $bt = New-Object Windows.Controls.Button
+    $bt.Style = $ui.Janela.FindResource('BtnMini'); $bt.Content = 'Limpeza total (com configurações)'
+    $bt.ToolTip = 'Marca também configurações, presets e cache: o programa volta como novo se for reinstalado'
+    $bt.Add_Click({ foreach ($c in $script:KInterruptoresRastros) { $c.IsChecked = $c.Tag.Classe -in 'Certo', 'Dados' } })
+    [void]$ui.BarSelRastros.Children.Add($bt)
+    $script:KBtnLimpezaTotal = $bt
     $ui.DgApps.Add_SelectionChanged({ Update-KBotoesApps })
     $ui.BtnAppsAtualizar.Add_Click({ Invoke-KAtualizarAppsGui })
     $ui.BtnDesinstalar.Add_Click({ Invoke-KDesinstalarGui })

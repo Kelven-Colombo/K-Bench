@@ -8,65 +8,68 @@ function Update-KListaPacotes {
     $u = $script:KUi
     if ($null -ne $Situacoes) { $script:KSituacaoPacotes = @($Situacoes) }
     # Mantém o que estava marcado ao redesenhar (tirar/adicionar pacote)
+    Complete-KDesenho 'Pacotes'
     $marcados = @($script:KLinhasPacotes | Where-Object { $_.Interruptor.IsChecked -and $_.Interruptor.IsEnabled } | ForEach-Object { $_.Programa.Id })
     $u.PnlPacotes.Children.Clear()
-    $script:KLinhasPacotes = @()
-    $script:KGruposPacotes = @()
-    $fonte = @{ msstore = 'Microsoft Store'; feat = 'Recurso do Windows'; odt = 'Download da Microsoft'; choco = 'Chocolatey' }
+    $script:KLinhasPacotes = New-Object System.Collections.Generic.List[object]
+    $script:KGruposPacotes = New-Object System.Collections.Generic.List[object]
     $visiveis = @($script:KSituacaoPacotes | Where-Object { -not $_.Oculto })
-    foreach ($g in $visiveis | Group-Object Categoria) {
-        $sec = Add-KSecaoCartao $u.PnlPacotes $g.Name '16,4,8,4'
-        $grupo = @{ Titulo = $sec.Titulo; Cartao = $sec.Cartao; Linhas = @() }
-        $primeira = $true
-        foreach ($s in $g.Group) {
-            $etq, $cor = switch ($s.Situacao) {
-                'Instalado'  { 'Instalado', 'Ok' }
-                'Parcial'    { 'Instalado em parte', 'Atencao' }
-                'Sem winget' { 'Precisa do winget', 'Neutro' }
-                default      { $null, $null }
-            }
-            # Interruptor = "instalar". Tudo começa desligado; o que já está instalado fica travado (remover é na página Programas)
-            $l = New-KLinhaInterruptor $s.Nome $s.Descricao $s ($marcados -contains $s.Id) $etq $cor $true $fonte[$s.Fonte] 'Neutro' -TextoLigar 'Vai instalar' `
-                     -Icone (Get-KIconePacote $s) -Letra (Get-KLetra $s.Nome) -Etiqueta3 $(if ($s.Personalizado) { 'Adicionado por você' }) -CorEtiqueta3 'Roxo'
-            if ($s.Instalado) { $l.Interruptor.IsEnabled = $false; $l.Interruptor.IsChecked = $false }
-            $l.Interruptor.Add_Checked({ Update-KBotaoPacotes })
-            $l.Interruptor.Add_Unchecked({ Update-KBotaoPacotes })
-
-            # Linha = interruptor + botão de tirar da lista (fora do interruptor, funciona mesmo no que já está instalado)
-            $grade = New-Object Windows.Controls.Grid
-            [void]$grade.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{ Width = '*' }))
-            [void]$grade.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{ Width = 'Auto' }))
-            $l.Linha.Child = $null
-            [void]$grade.Children.Add($l.Interruptor)
-            $bt = New-Object Windows.Controls.Button
-            $bt.Style = $u.Janela.FindResource('BtnIcone')
-            $bt.Content = [string][char]0xE711
-            $bt.ToolTip = if ($s.Personalizado) { 'Tirar da lista (foi você que adicionou)' } else { 'Tirar da lista (dá pra trazer de volta em "Mostrar ocultos")' }
-            [Windows.Automation.AutomationProperties]::SetName($bt, "Tirar $($s.Nome) da lista")
-            $bt.Margin = '6,0,0,0'
-            $bt.Tag = $s
-            $bt.Add_Click({ Remove-KPacoteGui $args[0].Tag })
-            [Windows.Controls.Grid]::SetColumn($bt, 1)
-            [void]$grade.Children.Add($bt)
-            $l.Linha.Child = $grade
-            if (-not $primeira) { Set-KCor $l.Linha BorderBrush 'Linha'; $l.Linha.BorderThickness = '0,1,0,0' }
-            $primeira = $false
-
-            [void]$sec.Painel.Children.Add($l.Linha)
-            $linha = @{ Linha = $l.Linha; Interruptor = $l.Interruptor; Programa = $s; Icone = $l.Icone }
-            $script:KLinhasPacotes += $linha
-            $grupo.Linhas += $linha
-        }
-        $script:KGruposPacotes += $grupo
-    }
     $ni = @($visiveis | Where-Object Instalado).Count
     $nOcultos = @($script:KSituacaoPacotes | Where-Object { $_.Oculto }).Count
     $u.TxtResumoPacotes.Text = "$($visiveis.Count) pacotes  ·  $ni já instalado(s)  ·  marque o que instalar (pra remover ou atualizar, use Programas)"
     $u.BtnPacOcultos.Content = "Mostrar ocultos ($nOcultos)"
     $u.BtnPacOcultos.Visibility = if ($nOcultos) { 'Visible' } else { 'Collapsed' }
     foreach ($rb in 'RbPresetBasico', 'RbPresetMC', 'RbPresetTecnico', 'RbPresetDev', 'RbPresetRuntimes') { $u[$rb].IsChecked = $false }
-    Set-KFiltroPacotes $u.TxtBuscaPac.Text
     Update-KBotaoPacotes
+    Start-KDesenho 'Pacotes' @($visiveis | Group-Object Categoria | ForEach-Object { $_.Group }) -Estado @{ Marcados = $marcados; Grupo = $null; Nome = $null } `
+        -Cada { param($s, $e) Add-KLinhaPacote $s $e } -Fim { if ($script:KUi.TxtBuscaPac.Text.Trim()) { Set-KFiltroPacotes $script:KUi.TxtBuscaPac.Text }; Update-KBotaoPacotes }
+}
+
+function Add-KLinhaPacote($s, [hashtable]$Estado) {
+    $u = $script:KUi
+    $primeira = $Estado.Nome -ne $s.Categoria
+    if ($primeira) {
+        $sec = Add-KSecaoCartao $u.PnlPacotes $s.Categoria '16,4,8,4'
+        $Estado.Nome = $s.Categoria
+        $Estado.Grupo = @{ Titulo = $sec.Titulo; Cartao = $sec.Cartao; Painel = $sec.Painel; Linhas = (New-Object System.Collections.Generic.List[object]) }
+        $script:KGruposPacotes.Add($Estado.Grupo)
+    }
+    $fonte = @{ msstore = 'Microsoft Store'; feat = 'Recurso do Windows'; odt = 'Download da Microsoft'; choco = 'Chocolatey' }
+    $etq, $cor = switch ($s.Situacao) {
+        'Instalado'  { 'Instalado', 'Ok' }
+        'Parcial'    { 'Instalado em parte', 'Atencao' }
+        'Sem winget' { 'Precisa do winget', 'Neutro' }
+        default      { $null, $null }
+    }
+    # Interruptor = "instalar". Tudo começa desligado; o que já está instalado fica travado (remover é na página Programas)
+    $l = New-KLinhaInterruptor $s.Nome $s.Descricao $s ($Estado.Marcados -contains $s.Id) $etq $cor $primeira $fonte[$s.Fonte] 'Neutro' -TextoLigar 'Vai instalar' `
+             -Icone (Get-KIconePacote $s) -Letra (Get-KLetra $s.Nome) -Etiqueta3 $(if ($s.Personalizado) { 'Adicionado por você' }) -CorEtiqueta3 'Roxo'
+    if ($s.Instalado) { $l.Interruptor.IsEnabled = $false; $l.Interruptor.IsChecked = $false }
+    $l.Interruptor.Add_Checked({ Update-KBotaoPacotes })
+    $l.Interruptor.Add_Unchecked({ Update-KBotaoPacotes })
+
+    # Linha = interruptor + botão de tirar da lista (fora do interruptor, funciona mesmo no que já está instalado)
+    $grade = New-Object Windows.Controls.Grid
+    [void]$grade.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{ Width = '*' }))
+    [void]$grade.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{ Width = 'Auto' }))
+    $l.Linha.Child = $null
+    [void]$grade.Children.Add($l.Interruptor)
+    $bt = New-Object Windows.Controls.Button
+    $bt.Style = $u.Janela.FindResource('BtnIcone')
+    $bt.Content = [string][char]0xE711
+    $bt.ToolTip = if ($s.Personalizado) { 'Tirar da lista (foi você que adicionou)' } else { 'Tirar da lista (dá pra trazer de volta em "Mostrar ocultos")' }
+    [Windows.Automation.AutomationProperties]::SetName($bt, "Tirar $($s.Nome) da lista")
+    $bt.Margin = '6,0,0,0'
+    $bt.Tag = $s
+    $bt.Add_Click({ Remove-KPacoteGui $args[0].Tag })
+    [Windows.Controls.Grid]::SetColumn($bt, 1)
+    [void]$grade.Children.Add($bt)
+    $l.Linha.Child = $grade
+
+    [void]$Estado.Grupo.Painel.Children.Add($l.Linha)
+    $linha = @{ Linha = $l.Linha; Interruptor = $l.Interruptor; Programa = $s; Icone = $l.Icone }
+    $script:KLinhasPacotes.Add($linha)
+    $Estado.Grupo.Linhas.Add($linha)
 }
 
 function Update-KBotaoPacotes {
@@ -76,6 +79,7 @@ function Update-KBotaoPacotes {
 
 function Set-KFiltroPacotes([string]$Texto) {
     $t = "$Texto".Trim()
+    Complete-KDesenho 'Pacotes'
     foreach ($g in $script:KGruposPacotes) {
         $vis = 0
         foreach ($l in $g.Linhas) {
@@ -103,7 +107,7 @@ function Start-KCarregarPacotes {
         if (-not $s) { return }
         $script:KPacotesDesatualizados = $false
         $script:KSituacaoPacotes = $s
-        Invoke-KAoMostrar 'PgPacotes' { Update-KListaPacotes }
+        Update-KListaPacotes
     }
     Start-KSegundoPlano 'IconesPacotes' -Parametros @{ Dominios = @(Get-KProgramas | ForEach-Object { Get-KDominio $_.Site }) } -Script {
         param($Dominios)
@@ -363,13 +367,14 @@ function Initialize-KPaginaPacotes {
     })
     $marcarPreset = {
         param($rb)
+        Complete-KDesenho 'Pacotes'
         foreach ($l in $script:KLinhasPacotes) {
             if ($l.Programa.Instalado -or -not $l.Interruptor.IsEnabled) { continue }
             $l.Interruptor.IsChecked = $l.Programa.Presets -contains $rb.Tag
         }
     }
     foreach ($rb in 'RbPresetBasico', 'RbPresetMC', 'RbPresetTecnico', 'RbPresetDev', 'RbPresetRuntimes') { $ui[$rb].Add_Click($marcarPreset) }
-    Initialize-KBarraSelecao $ui.BarSelPacotes { $script:KUi.PnlPacotes } -Depois {
+    Initialize-KBarraSelecao $ui.BarSelPacotes { Complete-KDesenho 'Pacotes'; $script:KUi.PnlPacotes } -Depois {
         param($Modo)
         foreach ($rb in 'RbPresetBasico', 'RbPresetMC', 'RbPresetTecnico', 'RbPresetDev', 'RbPresetRuntimes') { $script:KUi[$rb].IsChecked = $false }
     }

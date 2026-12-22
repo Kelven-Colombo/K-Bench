@@ -14,6 +14,7 @@ function Get-KTweaks {
     $r = { param($K, $N, $V, $Tipo = 'DWord') @{ T = 'reg'; K = $K; N = $N; V = $V; Tipo = $Tipo } }
     $apps = { param([string[]]$Nomes) $Nomes | ForEach-Object { @{ T = 'appx'; N = $_ } } }
 
+    # Os demais (Sistema, Rede, IA, navegadores...) ficam em CatalogoExtra.ps1
     @(
         # ── Explorer e barra de tarefas ──
         [pscustomobject]@{ Id = 'Extensoes'; Categoria = 'Explorer e barra de tarefas'; Nivel = 'Seguro'; Explorer = $true
@@ -37,8 +38,10 @@ function Get-KTweaks {
                 Desfazer = 'Remove-Item ''HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'' -Recurse -Force -ErrorAction SilentlyContinue' }) }
         [pscustomobject]@{ Id = 'Widgets'; Categoria = 'Explorer e barra de tarefas'; Nivel = 'Seguro'; Explorer = $true; MinBuild = 22000
             Nome = 'Sem Widgets (notícias e clima)'
-            Descricao = 'Tira o painel de notícias da barra. Gasta rede e memória à toa.'
-            Acoes = @(& $r 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh' 'AllowNewsAndInterests' 0) }
+            Descricao = 'Remove o painel de notícias e clima, que gasta rede, memória e bateria mesmo fechado. Volta pela Microsoft Store.'
+            # O Windows 11 novo protege a chave Dsh (só ele escreve nela): o que vale é remover os pacotes
+            Acoes = @(& $apps 'MicrosoftWindows.Client.WebExperience', 'Microsoft.WidgetsPlatformRuntime') + @(
+                @{ T = 'reg'; K = 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh'; N = 'AllowNewsAndInterests'; V = 0; Tipo = 'DWord'; Opcional = $true }) }
         [pscustomobject]@{ Id = 'ChatTeams'; Categoria = 'Explorer e barra de tarefas'; Nivel = 'Recomendado'; Explorer = $true; MinBuild = 22000
             Nome = 'Sem Teams pessoal (Chat)'
             Descricao = 'Remove o Teams gratuito/Chat que vem no Windows 11. Não mexe no Teams de trabalho (novo Teams).'
@@ -284,5 +287,5 @@ function Get-KTweaks {
             Acoes = @(
                 & $r 'Registry::HKEY_USERS\.DEFAULT\Control Panel\Keyboard' 'InitialKeyboardIndicators' '2' 'String'
                 & $r 'HKCU:\Control Panel\Keyboard' 'InitialKeyboardIndicators' '2' 'String') }
-    )
+    ) + @(Get-KTweaksExtras)
 }

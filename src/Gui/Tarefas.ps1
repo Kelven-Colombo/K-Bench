@@ -24,12 +24,7 @@ $script:KFilasTarefa = @{
 # Abre o conjunto já na abertura da janela, sem esperar (o primeiro clique não paga o custo)
 function Initialize-KPool {
     if (-not $script:KPool) {
-        $iss = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
-        Get-ChildItem function: | Where-Object { $_.Name -match '^\w+-K' } | ForEach-Object {
-            $iss.Commands.Add((New-Object Management.Automation.Runspaces.SessionStateFunctionEntry $_.Name, $_.Definition))
-        }
-        $iss.Variables.Add((New-Object Management.Automation.Runspaces.SessionStateVariableEntry 'KB', $KB, ''))
-        $p = [runspacefactory]::CreateRunspacePool($iss)
+        $p = [runspacefactory]::CreateRunspacePool((New-KSessaoFuncoes))
         [void]$p.SetMaxRunspaces(12)   # leituras da abertura + várias tarefas do usuário juntas
         $script:KPool = $p
         $script:KPoolAbrindo = $p.BeginOpen($null, $null)
@@ -259,6 +254,8 @@ function Update-KGui {
         $mudou = $true
         $seg = [int]((Get-Date) - $t.Inicio).TotalSeconds
         Write-KAoVivo "──── $($t.Nome): concluído em $(Format-KDuracao $seg) ────"
+        # O tempo também no arquivo de log: é por ele que se descobre o que está lento num PC de cliente
+        if ($KB.LogFile) { try { [IO.File]::AppendAllText($KB.LogFile, "       $($t.Nome): $(Format-KDuracao $seg)`r`n", [Text.Encoding]::UTF8) } catch {} }
         if ($t.AoConcluir) { try { & $t.AoConcluir $res } catch { Write-KLog "Erro ao mostrar o resultado de $($t.Nome): $($_.Exception.Message)" Erro } }
         if (-not @($script:KTarefas).Count) { $ui.TxtStatus.Text = "Concluído: $($t.Nome)$(if ($seg -ge 5) { " em $(Format-KDuracao $seg)" })" }
     }

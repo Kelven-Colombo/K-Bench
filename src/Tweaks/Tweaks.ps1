@@ -9,7 +9,12 @@
 #    task   N (\Caminho\Nome da tarefa) -> fica desativada
 #    appx   N (nome do pacote, aceita *) -> removido de todos os usuários e do provisionamento
 #    feat   N (recurso opcional do Windows) -> desativado
-#    script Teste / Aplicar / Desfazer (texto de scriptblock)
+#    script Teste / Aplicar / Desfazer (texto de scriptblock); Teste devolvendo $null = não se aplica aqui
+#    Opcional = $true em qualquer ação: tenta, mas não conta na situação nem como erro (ex.: chave que o
+#    Windows novo protege e que só complementa a ação principal)
+#
+#  Campos do ajuste além do nome/nível: Explorer (reinicia o Explorer), MinBuild, SoBateria / SemBateria
+#  (só notebook / só PC sem bateria), Aviso (pede confirmação ao aplicar, mesmo não sendo Agressivo).
 #
 #  Ações reg em HKCU também vão pro usuário padrão (contas criadas depois) quando pedido.
 # ============================================================
@@ -19,9 +24,13 @@ function Get-KNiveisTweak { @('Seguro', 'Recomendado', 'Agressivo', 'Preferênci
 # ── Registro ───────────────────────────────────────────────────
 function Get-KValorReg {
     param([string]$K, [string]$N)
-    $chave = Get-Item -LiteralPath $K -ErrorAction SilentlyContinue   # ($k e $K são a mesma variável no PowerShell)
-    if (-not $chave -or $chave.GetValueNames() -notcontains $N) { return [pscustomobject]@{ Existe = $false; Valor = $null; Tipo = $null } }
-    [pscustomobject]@{ Existe = $true; Valor = $chave.GetValue($N, $null, 'DoNotExpandEnvironmentNames'); Tipo = "$($chave.GetValueKind($N))" }
+    # Pela API do .NET: o provedor HKLM:/HKCU: leva ~10 ms por valor, e a situação lê mais de cem
+    $chave = Open-KReg ($K -replace '^HKLM:\\', 'HKEY_LOCAL_MACHINE\' -replace '^HKCU:\\', 'HKEY_CURRENT_USER\' -replace '^Registry::', '')
+    if (-not $chave) { return [pscustomobject]@{ Existe = $false; Valor = $null; Tipo = $null } }
+    try {
+        if ($chave.GetValueNames() -notcontains $N) { return [pscustomobject]@{ Existe = $false; Valor = $null; Tipo = $null } }
+        [pscustomobject]@{ Existe = $true; Valor = $chave.GetValue($N, $null, 'DoNotExpandEnvironmentNames'); Tipo = "$($chave.GetValueKind($N))" }
+    } finally { $chave.Close() }
 }
 
 function Set-KValorReg {
@@ -59,10 +68,10 @@ function ConvertTo-KCaminhoPadrao([string]$K) { $K -replace '^HKCU:\\', 'Registr
 
 # ── Serviços (pelo registro: guarda inclusive o "automático atrasado") ──
 function Get-KInicioServico([string]$N) {
-    $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$N"
-    if (-not (Test-Path $k)) { return $null }
-    $p = Get-ItemProperty $k -ErrorAction SilentlyContinue
-    [pscustomobject]@{ Start = [int]$p.Start; Atrasado = [int]$p.DelayedAutostart }
+    $k = Open-KReg "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$N"
+    if (-not $k) { return $null }
+    [pscustomobject]@{ Start = [int]$k.GetValue('Start', 0); Atrasado = [int]$k.GetValue('DelayedAutostart', 0) }
+    $k.Close()
 }
 
 function Get-KCodigoInicio([string]$V) { @{ Automatic = 2; Manual = 3; Disabled = 4 }[$V] }
@@ -107,12 +116,27 @@ function Test-KAcaoTweak {
             return $false
         }
         'feat' {
+            # Sinal rápido pelos arquivos: sem eles o recurso não está ativo, e não precisa perguntar ao DISM (~2 s)
+            $arq = @{ SMB1Protocol = "$env:SystemRoot\System32\drivers\mrxsmb10.sys"; MicrosoftWindowsPowerShellV2Root = "$env:SystemRoot\assembly\GAC_MSIL\System.Management.Automation\1.0.0.0__31bf3856ad364e35" }[$A.N]
+            if ($arq -and -not (Test-Path -LiteralPath $arq)) { return $true }
             $f = try { Get-WindowsOptionalFeature -Online -FeatureName $A.N -ErrorAction Stop } catch { $null }
             if (-not $f) { return $null }   # não existe nesta versão (ou sem admin)
             return ("$($f.State)" -like 'Disabled*')
         }
-        'script' { return [bool](& ([scriptblock]::Create($A.Teste))) }
+        'script' {
+            $v = & ([scriptblock]::Create($A.Teste))
+            if ($null -eq $v) { return $null }
+            return [bool]$v
+        }
     }
+}
+
+# O ajuste vale neste PC? (versão do Windows, notebook ou não)
+function Test-KTweakServe($Tweak, [int]$Build, [bool]$TemBateria) {
+    if ($Tweak.MinBuild -and $Build -lt $Tweak.MinBuild) { return $false }
+    if ($Tweak.SoBateria -and -not $TemBateria) { return $false }
+    if ($Tweak.SemBateria -and $TemBateria) { return $false }
+    $true
 }
 
 # Tarefa agendada pelo COM do Agendador: o Get-ScheduledTask leva ~1 s por tarefa
@@ -124,8 +148,15 @@ function Get-KTarefaAgendada([string]$N, $Cache) {
     } catch { $null }
 }
 
-function New-KCacheTweaks {
+# Lista de apps. -Rapido (só pra ver a situação): os provisionados vêm do registro, na hora; o DISM leva alguns
+# segundos e só é preciso pra remover.
+function New-KCacheTweaks([switch]$Rapido) {
     $appx = try { @(Get-AppxPackage -AllUsers -ErrorAction Stop | Select-Object Name, PackageFamilyName, PackageFullName) } catch { @(Get-AppxPackage | Select-Object Name, PackageFamilyName, PackageFullName) }
+    if ($Rapido) {
+        $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications')
+        $prov = @(if ($k) { $k.GetSubKeyNames() | ForEach-Object { [pscustomobject]@{ DisplayName = ($_ -split '_')[0]; PackageName = $_ } }; $k.Close() })
+        return @{ Appx = $appx; Prov = $prov }
+    }
     $prov = try { @(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Select-Object DisplayName, PackageName) } catch { @() }
     @{ Appx = $appx; Prov = $prov }
 }
@@ -148,10 +179,11 @@ function Save-KEstadoTweaks([hashtable]$Estado) {
 function Get-KSituacaoTweaks {
     $build = (Get-KWindows).Build
     $estado = Get-KEstadoTweaks
-    $cache = New-KCacheTweaks
+    $cache = New-KCacheTweaks -Rapido
+    $bat = [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
     foreach ($t in Get-KTweaks) {
-        $compativel = -not $t.MinBuild -or $build -ge $t.MinBuild
-        $r = if ($compativel) { @($t.Acoes | ForEach-Object { Test-KAcaoTweak $_ $cache }) } else { @() }
+        $compativel = Test-KTweakServe $t $build $bat
+        $r = if ($compativel) { @($t.Acoes | Where-Object { -not $_.Opcional } | ForEach-Object { try { Test-KAcaoTweak $_ $cache } catch { $null } }) } else { @() }
         $validos = @($r | Where-Object { $null -ne $_ })
         $ok = @($validos | Where-Object { $_ }).Count
         $peloKBench = $estado.ContainsKey($t.Id)
@@ -165,7 +197,7 @@ function Get-KSituacaoTweaks {
             else { 'Padrão do Windows' }
         [pscustomobject]@{
             Id = $t.Id; Nome = $t.Nome; Descricao = $t.Descricao; Categoria = $t.Categoria; Nivel = $t.Nivel
-            Situacao = $situacao; PeloKBench = $peloKBench
+            Situacao = $situacao; PeloKBench = $peloKBench; Aviso = [bool]($t.Aviso -or $t.Nivel -eq 'Agressivo')
             Pendente = $situacao -in 'Revertido', 'Parcial', 'Padrão do Windows', 'Incompleto'
         }
     }
@@ -208,11 +240,10 @@ function Invoke-KAcaoTweak {
             $prov = @($Cache.Prov | Where-Object { $_.DisplayName -like $A.N })
             if (-not ($pac + $prov)) { return $null }
             $antes.Familias = @($pac.PackageFamilyName | Sort-Object -Unique)
-            foreach ($p in $pac) {
-                try { Remove-AppxPackage -Package $p.PackageFullName -AllUsers -ErrorAction Stop }
-                catch { try { Remove-AppxPackage -Package $p.PackageFullName -ErrorAction Stop } catch { Write-KLog "$($p.Name): $($_.Exception.Message)" Aviso } }
-            }
+            # O provisionado sai primeiro: com ele no lugar, o Windows reinstala (ou recusa a remoção pra todos os usuários)
             foreach ($p in $prov) { Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName -AllUsers -ErrorAction SilentlyContinue | Out-Null }
+            $sobrou = @(foreach ($p in $pac) { if (-not (Remove-KAppx $p)) { $p.Name } })
+            if ($sobrou) { throw "o Windows não deixou remover: $(@($sobrou | Sort-Object -Unique) -join ', ')" }
             Write-KLog "Removido: $(@($pac.Name + $prov.DisplayName | Sort-Object -Unique) -join ', ')" Detalhe
         }
         'feat' {
@@ -226,6 +257,22 @@ function Invoke-KAcaoTweak {
         }
     }
     $antes
+}
+
+# Remove de todos os usuários. App que veio em pacote (bundle) dá "arquivo não encontrado" pelo nome do app:
+# aí vai pelo nome do pacote e, por último, só desta conta. Vale o resultado, não a mensagem de erro.
+function Remove-KAppx($Pacote) {
+    $tem = { [bool](Get-AppxPackage -AllUsers -Name $Pacote.Name -ErrorAction SilentlyContinue | Where-Object { @($_.PackageUserInformation | Where-Object { "$($_.InstallState)" -like 'Installed*' }).Count }) }
+    try { Remove-AppxPackage -Package $Pacote.PackageFullName -AllUsers -ErrorAction Stop } catch { $erro = $_.Exception.Message }
+    if (-not $erro -or -not (& $tem)) { return $true }
+    foreach ($b in Get-AppxPackage -AllUsers -Name $Pacote.Name -PackageTypeFilter Bundle -ErrorAction SilentlyContinue) {
+        try { Remove-AppxPackage -Package $b.PackageFullName -AllUsers -ErrorAction Stop } catch {}
+    }
+    if (-not (& $tem)) { return $true }
+    try { Remove-AppxPackage -Package $Pacote.PackageFullName -ErrorAction Stop } catch {}
+    if (-not (& $tem)) { return $true }
+    Write-KLog "$($Pacote.Name): $($erro.Trim())" Detalhe
+    $false
 }
 
 function Undo-KAcaoTweak($Antes) {
@@ -293,12 +340,15 @@ function Invoke-KTweaks {
                 if ($t.Explorer) { $explorer = $true }
             } catch { Write-KLog "$($t.Nome): falhou ao desfazer - $($_.Exception.Message)" Erro }
         }
-        $cache = if ($Aplicar) { New-KCacheTweaks }
+        # A lista completa de apps (DISM) só se algum ajuste escolhido remove app
+        $temAppx = [bool]($catalogo | Where-Object { $_.Id -in $Aplicar -and @($_.Acoes | Where-Object { $_.T -eq 'appx' }).Count })
+        $cache = if ($Aplicar) { New-KCacheTweaks -Rapido:(-not $temAppx) }
+        $bat = [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
         foreach ($id in $Aplicar) {
             $t = $catalogo | Where-Object Id -eq $id
             Step-KEtapa $(if ($t) { $t.Nome } else { $id })
             if (-not $t) { Write-KLog "Ajuste desconhecido: $id" Erro; continue }
-            if ($t.MinBuild -and $build -lt $t.MinBuild) { Write-KLog "$($t.Nome): não se aplica a este Windows" Info; continue }
+            if (-not (Test-KTweakServe $t $build $bat)) { Write-KLog "$($t.Nome): não se aplica a este PC" Info; continue }
             $antes = New-Object System.Collections.Generic.List[object]
             $erros = 0
             foreach ($a in $t.Acoes) {
@@ -308,6 +358,7 @@ function Invoke-KTweaks {
                     $r = Invoke-KAcaoTweak $a $TodosUsuarios $cache
                     if ($r) { $antes.Add($r) }
                 } catch {
+                    if ($a.Opcional) { Write-KLog "$($t.Nome): o Windows protege $($a.K)\$($a.N) (não faz falta)" Detalhe; continue }
                     $erros++
                     Write-KLog "$($t.Nome): $($_.Exception.Message)" Aviso
                 }

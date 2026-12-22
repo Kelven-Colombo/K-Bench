@@ -2,17 +2,54 @@
 #  Verificação rápida pra desenvolvimento (não altera o sistema):
 #  sintaxe, codificação, XAML, injeção no runspace, diagnóstico e build.
 #    powershell -ExecutionPolicy Bypass -File .\tools\Test-KBench.ps1
+#  Os testes são divididos em grupos que rodam ao mesmo tempo, cada um num processo, e no fim confere que
+#  todos os passos rodaram. Um grupo só: -Grupo Rastros (útil enquanto mexe numa parte).
 # ============================================================
-param([string]$Saida = (Join-Path $env:TEMP 'kbench-teste'))
+param([string]$Saida = (Join-Path $env:TEMP 'kbench-teste'), [ValidateSet('', 'Base', 'Gui', 'Tweaks', 'Rastros', 'Limpeza', 'Diagnostico', 'Energia', 'Programas', 'Build')][string]$Grupo = '')
 
 $raiz = Split-Path $PSScriptRoot
-$falhas = 0
+$falhas = 0; $rodados = 0
+
+# Sem -Grupo: abre um processo por grupo, mostra a saída de cada um e soma
+if (-not $Grupo) {
+    Write-Host "`n== K-Bench: testes ==" -ForegroundColor Cyan
+    New-Item -ItemType Directory -Path $Saida -Force | Out-Null
+    $relogio = [Diagnostics.Stopwatch]::StartNew()
+    $ast = [Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
+    $esperados = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Test-Passo' }, $true)).Count
+    $procs = foreach ($g in 'Diagnostico', 'Gui', 'Rastros', 'Limpeza', 'Energia', 'Programas', 'Tweaks', 'Build', 'Base') {
+        $arq = Join-Path $Saida "grupo-$g.txt"
+        $psi = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -ExecutionPolicy Bypass -Command `"[Console]::OutputEncoding = [Text.Encoding]::UTF8; & '$PSCommandPath' -Saida '$Saida' -Grupo $g; exit `$LASTEXITCODE`""
+        $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.CreateNoWindow = $true
+        $pr = [Diagnostics.Process]::Start($psi)
+        @{ Grupo = $g; P = $pr; Texto = $pr.StandardOutput.ReadToEndAsync() }
+    }
+    foreach ($x in $procs) {
+        if (-not $x.P.WaitForExit(600000)) { try { $x.P.Kill() } catch {}; $falhas++; Write-Host "  [X]  $($x.Grupo): passou de 10 min" -ForegroundColor Red }
+        Write-Host "`n $($x.Grupo)" -ForegroundColor Cyan
+        $ok = 0; $ruim = 0
+        foreach ($l in $x.Texto.Result -split "`r?`n" | Where-Object { $_.Trim() }) {
+            if ($l -match '^\s*\[OK\]') { $ok++; $cor = 'Green' } elseif ($l -match '^\s*\[X\]') { $ruim++; $cor = 'Red' } else { $cor = 'Gray' }
+            Write-Host $l -ForegroundColor $cor
+        }
+        $rodados += $ok + $ruim; $falhas += $ruim
+        if (-not $ruim -and $x.P.ExitCode) { $falhas++; Write-Host "  [X]  o grupo terminou com código $($x.P.ExitCode)" -ForegroundColor Red }
+    }
+    if ($rodados -ne $esperados) { $falhas++; Write-Host "`n  [X]  rodaram $rodados passos de $esperados" -ForegroundColor Red }
+    if ($falhas) { Write-Host "`n$falhas falha(s)" -ForegroundColor Red; exit 1 }
+    Write-Host "`nTudo OK: $rodados passos em $([math]::Round($relogio.Elapsed.TotalSeconds)) s. Saída em $Saida" -ForegroundColor Green
+    exit 0
+}
+
+# O grupo vem antes do passo (Use-Grupo); passo de outro grupo não roda neste processo
+$grupoAtual = 'Base'
+function Use-Grupo([string]$Nome) { $script:grupoAtual = $Nome }
 function Test-Passo($nome, [scriptblock]$teste) {
+    if ($script:grupoAtual -ne $Grupo) { return }
     try { $r = & $teste; Write-Host "  [OK] $nome $(if ($r) { "- $r" })" -ForegroundColor Green }
     catch { $script:falhas++; Write-Host "  [X]  $nome - $($_.Exception.Message)" -ForegroundColor Red }
 }
 
-Write-Host "`n== K-Bench: testes ==" -ForegroundColor Cyan
 New-Item -ItemType Directory -Path $Saida -Force | Out-Null
 
 $ps1 = Get-ChildItem $raiz -Recurse -Filter *.ps1 | Where-Object FullName -notmatch '\\dist\\'
@@ -27,12 +64,15 @@ Test-Passo 'Sintaxe dos .ps1' {
 Test-Passo 'UTF-8 com BOM (acentos no PS 5.1)' {
     $sem = $ps1 | Where-Object { $b = [IO.File]::ReadAllBytes($_.FullName); -not ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF) }
     if ($sem) { throw "sem BOM: $($sem.Name -join ', ')" }
+    $ctl = $ps1 | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '[\x00-\x08\x0B\x0C\x0E-\x1F]' }
+    if ($ctl) { throw "caractere de controle perdido no meio do código: $($ctl.Name -join ', ')" }
 }
 
 foreach ($a in Get-ChildItem (Join-Path $raiz 'src') -Recurse -Filter *.ps1 | Sort-Object FullName) { . $a.FullName }
 $KB.LogDir = $Saida
 $KXaml = Get-Content (Join-Path $raiz 'gui\MainWindow.xaml') -Raw -Encoding UTF8
 
+Use-Grupo 'Gui'
 Test-Passo 'XAML carrega' {
     Add-Type -AssemblyName PresentationFramework
     [xml]$x = $KXaml
@@ -57,6 +97,7 @@ Test-Passo 'Funções no conjunto de runspaces da GUI' {
     if ($pct -ne 25) { throw "progresso chegou $pct% (esperado 25%)" }
     "$($r.Count) objetos, progresso 25%"
 }
+Use-Grupo 'Base'
 Test-Passo 'Progresso: etapas aninhadas e % das linhas' {
     $global:KEtapas = $null; $global:KSubPct = -1; $global:KSemProgresso = $true
     Start-KEtapas 4 'A'; Step-KEtapa 'a'; Step-KEtapa 'b'; Start-KEtapas 2 'B'; Step-KEtapa 'x'; $global:KSubPct = 50
@@ -78,6 +119,7 @@ Test-Passo 'Linha do winget/choco e tabela do winget' {
     if ($r.Count -ne 2 -or $r[1].Id -ne 'Fab.Outro' -or $r[1].Disponivel -ne '2.4') { throw "tabela: $($r | ConvertTo-Json -Compress)" }
     'ok'
 }
+Use-Grupo 'Rastros'
 Test-Passo 'Rastros profundos: referência a pasta e foto do sistema' {
     $p = @('c:\program files\app')
     $casos = @{ '"C:\Program Files\App\app.exe" "%1"' = $true; 'C:\Program Files\App' = $true; 'C:\PROGRAM FILES\APP\x.dll,0' = $true
@@ -89,6 +131,7 @@ Test-Passo 'Rastros profundos: referência a pasta e foto do sistema' {
     if ($f.Count -lt 100 -or -not $f.Contains('Serviço|EventLog')) { throw "foto com $($f.Count) itens" }
     "$($f.Count) itens na foto em $($t.ElapsedMilliseconds) ms"
 }
+Use-Grupo 'Base'
 Test-Passo 'Drivers: o mais novo pela data e pela versão' {
     $casos = @(
         , @('23/11/2026', '32.0.101.7095', '22/02/2023', '31.0.101.4146', 1)    # Intel do site x Windows Update velho
@@ -144,6 +187,7 @@ Test-Passo 'Impressoras: modelo pelo nome' {
     "$($casos.Count) nomes"
 }
 
+Use-Grupo 'Limpeza'
 Test-Passo 'Limpeza: alvo dos comandos, apagar e inicialização órfã' {
     $casos = @{ '"C:\Riot Games\Riot Client\RiotClientServices.exe" --launch-background-mode' = 'C:\Riot Games\Riot Client\RiotClientServices.exe'
                 'C:\Program Files\X Y\a.exe /min' = 'C:\Program Files\X Y\a.exe'; 'rundll32.exe "C:\nada\x.dll",Run' = 'C:\nada\x.dll'
@@ -171,12 +215,14 @@ Test-Passo 'Limpeza: alvo dos comandos, apagar e inicialização órfã' {
     "análise de $($m.Count) categorias em $([math]::Round($t.Elapsed.TotalSeconds, 1)) s, $(Format-KTamanho $tot)"
 }
 
+Use-Grupo 'Base'
 Test-Passo 'Download com progresso' {
     $d = Get-KDownload 'https://www.google.com/s2/favicons?domain=videolan.org&sz=64' (Join-Path $Saida 'teste-download.png')
     if ((Get-Item $d).Length -lt 100) { throw 'arquivo vazio' }
     "$((Get-Item $d).Length) bytes"
 }
 
+Use-Grupo 'Diagnostico'
 $achados = $null
 Test-Passo 'Diagnóstico completo' {
     $t = Measure-Command { $script:achados = Get-KDiagnostico 6>$null }
@@ -184,12 +230,15 @@ Test-Passo 'Diagnóstico completo' {
     $info | ForEach-Object { Write-Host "       falhou: $($_.Item) - $($_.Detalhe)" -ForegroundColor Yellow }
     "$(@($script:achados).Count) achados em $([math]::Round($t.TotalSeconds))s"
 }
+Test-Passo 'Relatório HTML' { Export-KRelatorioHtml -Achados $achados -Caminho (Join-Path $Saida 'diagnostico.html') 6>$null }
+Use-Grupo 'Energia'
 Test-Passo 'Diagnóstico de bateria/energia' {
     $b = @(Get-KDiagBateriaEnergia)
     $falhou = @($b | Where-Object { $_.Detalhe -like 'Não foi possível*' })
     if (-not $b) { throw 'sem achados' }
     "$($b.Count) achados$(if ($falhou) { ", $($falhou.Count) sem verificar" })"
 }
+Use-Grupo 'Programas'
 Test-Passo 'Situação dos programas' {
     $s = @(Get-KSituacaoProgramas)
     if ($s.Count -ne @(Get-KProgramas).Count) { throw 'contagem não bate' }
@@ -212,6 +261,7 @@ Test-Passo 'Drivers (inventário, sem internet)' {
     if ((Get-KVersaoNvidia '32.0.16.2124') -ne '621.24') { throw 'conversão de versão NVIDIA errada' }
     "$($m.Marca) $($m.Modelo)  ·  $($d.Count) dispositivos, $(@($d | Where-Object { -not $_.Oculto }).Count) visíveis, $(@($d | Where-Object Problema).Count) com problema"
 }
+Use-Grupo 'Base'
 Test-Passo 'Perfis padrão' {
     $ids = @(Get-KTweaks | ForEach-Object Id) + @(Get-KProgramas | ForEach-Object Id)
     $mods = @(Get-KModelosImpressora | ForEach-Object Id)
@@ -223,13 +273,204 @@ Test-Passo 'Perfis padrão' {
     }
     ((Get-KPerfisPadrao | ForEach-Object { "$($_.Nome): $(Get-KResumoPerfil $_)" }) -join ' | ')
 }
+Use-Grupo 'Energia'
+Test-Passo 'Sobreposição da NVIDIA: liga e desliga (chave de teste)' {
+    $k = 'HKCU:\Software\K-Bench-Teste-Overlay'
+    try {
+        if (Test-KOverlayNvidiaLigada $k) { throw 'sem a chave devia contar como desligada' }
+        Set-KOverlayNvidia $true $k;  if (-not (Test-KOverlayNvidiaLigada $k)) { throw 'não ligou' }
+        Set-KOverlayNvidia $false $k; if (Test-KOverlayNvidiaLigada $k) { throw 'não desligou' }
+        $v = Get-KValorReg $k 'IsShadowPlayEnabled'
+        if ($v.Tipo -ne 'Binary' -or @($v.Valor).Count -ne 4) { throw "formato errado: $($v.Tipo), $(@($v.Valor).Count) bytes" }
+    } finally { Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue }
+    'formato igual ao do NVIDIA App'
+}
+Test-Passo 'Ajuste automático da NVIDIA: lê o estado do registro dela' {
+    $arq = Join-Path $Saida 'nvtopps-teste.log'
+    $linha = '[10:00:00.000 2026/12/20]INFO: [Scanner::OcPersistor::applyCurves]: Applying curve successful, gpuIndex: 0, applied: '
+    if (Test-KOverclockNvidia (Join-Path $Saida 'nao-existe.log')) { throw 'sem o arquivo devia ser desligado' }
+    foreach ($c in @{ L = '1', '0'; E = $false }, @{ L = '0', '1'; E = $true }, @{ L = @(); E = $false }) {
+        [IO.File]::WriteAllLines($arq, [string[]]@('[10:00:00.000 2026/12/20]INFO: outra coisa'; $c.L | ForEach-Object { "$linha$_" }))
+        if ((Test-KOverclockNvidia $arq) -ne $c.E) { throw "errou com: $($c.L -join ', ')" }
+    }
+    'ligado, desligado e sem registro'
+}
 Test-Passo 'Situação das correções de energia' {
     $s = @(Get-KSituacaoCorrecoes)
     if ($s.Count -ne @(Get-KCorrecoesEnergia).Count) { throw 'contagem não bate' }
     "$(@($s | Where-Object Recomendada).Count) recomendada(s) de $($s.Count)"
 }
-Test-Passo 'Relatório HTML' { Export-KRelatorioHtml -Achados $achados -Caminho (Join-Path $Saida 'diagnostico.html') 6>$null }
+Use-Grupo 'Build'
 Test-Passo 'Build' { & (Join-Path $raiz 'build.ps1') -Saida (Join-Path $Saida 'kbench.ps1') 6>$null; 'dist gerado' }
 
-if ($falhas) { Write-Host "`n$falhas falha(s)" -ForegroundColor Red; exit 1 }
-Write-Host "`nTudo OK. Saída em $Saida" -ForegroundColor Green
+Use-Grupo 'Base'
+Test-Passo 'Funções sem nome repetido entre arquivos' {
+    $nomes = foreach ($a in $ps1 | Where-Object FullName -match '\\src\\') {
+        $ast = [Management.Automation.Language.Parser]::ParseFile($a.FullName, [ref]$null, [ref]$null)
+        foreach ($f in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $f.Name }
+    }
+    $dup = @($nomes | Group-Object | Where-Object Count -gt 1)
+    if ($dup) { throw "repetida: $($dup.Name -join ', ')" }
+    "$(@($nomes).Count) funções"
+}
+Test-Passo 'Etapas em paralelo e tarefas agendadas' {
+    $r = Invoke-KParalelo -Etapas ([ordered]@{ Um = { Start-Sleep -Milliseconds 400; 1 }; Dois = { Start-Sleep -Milliseconds 400; Format-KTamanho 1MB }; Ruim = { throw 'de propósito' } })
+    if ($r.Um.Saida -ne 1 -or $r.Dois.Saida -ne '1 MB') { throw "resultado: $($r | ConvertTo-Json -Compress -Depth 3)" }
+    if ("$($r.Ruim.Erro)" -notlike '*de propósito*') { throw 'o erro de uma etapa se perdeu' }
+    $com = @(Get-KTarefasTerceiros | ForEach-Object { "$($_.TaskPath)$($_.TaskName)" } | Sort-Object)
+    $ps = @(Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\*' } | ForEach-Object { "$($_.TaskPath)$($_.TaskName)" } | Sort-Object)
+    if (($com -join '|') -ne ($ps -join '|')) { throw "COM: $($com -join ', ') / Get-ScheduledTask: $($ps -join ', ')" }
+    "$($com.Count) tarefas iguais às do Get-ScheduledTask"
+}
+
+Use-Grupo 'Gui'
+Test-Passo 'Lista desenhada em pedaços' {
+    $janela = New-KJanela
+    $feitos = New-Object System.Collections.Generic.List[int]
+    $e = @{ Lista = $feitos; Fim = 0 }
+    Start-KDesenho 'Teste' (1..60) -Estado $e -InicioMs 20 -Cada { param($i, $e) Start-Sleep -Milliseconds 3; $e.Lista.Add($i) } -Fim { param($e) $e.Fim++ }
+    $primeiros = $feitos.Count
+    if ($primeiros -ge 60 -or -not $primeiros) { throw "desenhou $primeiros de uma vez" }
+    Complete-KDesenho 'Teste'; Complete-KDesenho 'Teste'
+    if ($feitos.Count -ne 60 -or ($feitos -join ',') -ne ((1..60) -join ',') -or $e.Fim -ne 1) { throw "$($feitos.Count) itens, fim $($e.Fim)x" }
+    $janela.Close()
+    "$primeiros na hora, o resto depois"
+}
+Test-Passo 'Janela com as listas: busca de ajustes e de pacotes' {
+    $janela = New-KJanela
+    $s = @(Get-KSituacaoTweaks)
+    Update-KListaTweaks $s
+    if (@(Get-KInterruptoresTweaks).Count -ne $s.Count) { throw 'nem todo ajuste virou linha' }
+    $ver = { @($script:KLinhasTweaks | Where-Object { "$($_.Linha.Visibility)" -eq 'Visible' }).Count }
+    Set-KFiltroTweaks 'menu iniciar'; $n1 = & $ver
+    Set-KFiltroTweaks 'CONFIGURACOES'; $n2 = & $ver   # sem acento e em maiúsculas
+    Set-KFiltroTweaks 'zzzz'; $n3 = & $ver
+    Set-KFiltroTweaks ''; $n4 = & $ver
+    if (-not $n1 -or $n1 -ge $s.Count -or -not $n2 -or $n3 -or $n4 -ne $s.Count) { throw "busca: $n1, $n2, $n3, $n4" }
+    $p = @(Get-KSituacaoProgramas)
+    Update-KListaPacotes $p; Complete-KDesenho 'Pacotes'
+    if ($script:KLinhasPacotes.Count -ne $p.Count) { throw "pacotes: $($script:KLinhasPacotes.Count) de $($p.Count)" }
+    $janela.Close()
+    "$($s.Count) ajustes, $($p.Count) pacotes"
+}
+
+Use-Grupo 'Tweaks'
+Test-Passo 'Catálogo de ajustes' {
+    $niveis = Get-KNiveisTweak
+    $t = @(Get-KTweaks)
+    $dup = @($t | Group-Object Id | Where-Object Count -gt 1); if ($dup) { throw "Id repetido: $($dup.Name -join ', ')" }
+    $reg = @{}
+    foreach ($x in $t) {
+        if ($x.Nivel -notin $niveis) { throw "$($x.Id): nível '$($x.Nivel)'" }
+        if (-not $x.Nome -or -not $x.Descricao -or -not @($x.Acoes).Count) { throw "$($x.Id) incompleto" }
+        foreach ($a in $x.Acoes) {
+            switch ($a.T) {
+                'reg' {
+                    if ($a.K -notmatch '^(HK(LM|CU):\\|Registry::HKEY_USERS\\)') { throw "$($x.Id): chave $($a.K)" }
+                    if ($null -ne $a.V -and $a.Tipo -notin 'DWord', 'String', 'QWord') { throw "$($x.Id): tipo $($a.Tipo)" }
+                    # Dois ajustes no mesmo valor: um desfaria o outro
+                    $k = "$($a.K)|$($a.N)".ToLowerInvariant()
+                    if ($reg[$k] -and $reg[$k] -ne $x.Id) { throw "$($x.Id) e $($reg[$k]) mexem em $k" }
+                    $reg[$k] = $x.Id
+                }
+                'svc' { if (-not (Get-KCodigoInicio $a.V)) { throw "$($x.Id): início $($a.V)" } }
+                'script' { foreach ($c in 'Teste', 'Aplicar', 'Desfazer') { if (-not $a[$c]) { throw "$($x.Id): sem $c" }; [void][scriptblock]::Create($a[$c]) } }
+                { $_ -in 'task', 'appx', 'feat' } { if (-not $a.N) { throw "$($x.Id): sem nome" } }
+                default { throw "$($x.Id): ação $($a.T)" }
+            }
+        }
+    }
+    "$($t.Count) ajustes, $($reg.Count) valores do registro"
+}
+Test-Passo 'Situação dos ajustes' {
+    $r = [Diagnostics.Stopwatch]::StartNew()
+    $s = @(Get-KSituacaoTweaks)
+    if ($s.Count -ne @(Get-KTweaks).Count) { throw 'contagem não bate' }
+    "$(@($s | Where-Object Pendente).Count) por aplicar de $($s.Count), em $($r.ElapsedMilliseconds) ms"
+}
+Test-Passo 'Leitura do registro igual à do Windows' {
+    foreach ($c in @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion', 'CurrentBuild'), @('HKCU:\Control Panel\Desktop', 'WallPaper')) {
+        $v = Get-KValorReg $c[0] $c[1]
+        if (-not $v.Existe -or "$($v.Valor)" -ne "$((Get-ItemProperty $c[0]).($c[1]))") { throw "$($c -join '\') deu '$($v.Valor)'" }
+    }
+    if ((Get-KValorReg 'HKLM:\SOFTWARE\NaoExisteKB' 'x').Existe -or (Get-KValorReg 'HKCU:\Control Panel\Desktop' 'NaoExisteKB').Existe) { throw 'achou o que não existe' }
+}
+Test-Passo 'Aplicar e desfazer (valores de teste)' {
+    $k = 'HKCU:\Software\K-Bench-Teste'
+    try {
+        $a = @{ T = 'reg'; K = $k; N = 'V'; V = 1; Tipo = 'DWord' }
+        if (Test-KAcaoTweak $a @{}) { throw 'já aplicado antes de aplicar' }
+        Set-KValorReg $k 'V' 1 'DWord'
+        if (-not (Test-KAcaoTweak $a @{})) { throw 'não aplicou' }
+        Set-KValorReg $k 'V' $null
+        if (Test-KAcaoTweak $a @{}) { throw 'não desfez' }
+    } finally { Remove-Item $k -Recurse -ErrorAction SilentlyContinue }
+}
+Test-Passo 'DNS: servidores e conexão atual' {
+    foreach ($s in Get-KServidoresDns) { foreach ($ip in @($s.V4) + @($s.V6)) { $x = $null; if (-not [Net.IPAddress]::TryParse($ip, [ref]$x)) { throw "$($s.Id): $ip" } } }
+    $d = Get-KDnsAtual
+    if ($d -notin @(Get-KServidoresDns | ForEach-Object Id) + 'Automatico', 'Outro') { throw $d }
+    "$(@(Get-KServidoresDns).Count) servidores, em uso: $d"
+}
+
+Use-Grupo 'Energia'
+Test-Passo 'Plano de energia: API igual ao powercfg' {
+    $n = 0
+    foreach ($a in Get-KCorrecoesEnergia | Where-Object Tipo -eq 'power' | ForEach-Object { $_.Ajustes }) {
+        $v = Get-KPowerSetting $a.Sub $a.Set
+        $h = @([regex]::Matches((powercfg.exe /qh scheme_current $a.Sub $a.Set 2>$null | Out-String), '0x([0-9a-fA-F]{8})') | ForEach-Object { [Convert]::ToInt64($_.Groups[1].Value, 16) })
+        if ($h.Count -lt 2) { continue }   # este PC não tem o ajuste
+        if ($v.AC -ne $h[-2] -or $v.DC -ne $h[-1]) { throw "$($a.Set): API $($v.AC)/$($v.DC), powercfg $($h[-2])/$($h[-1])" }
+        $n++
+    }
+    "$n ajustes"
+}
+
+Use-Grupo 'Rastros'
+Test-Passo 'Rastros: o nome é do programa?' {
+    $sil = @((Get-KPalavrasApp ([pscustomobject]@{ Nome = 'Silhouette Studio'; Editor = 'Silhouette America, Inc.'; Pasta = 'C:\Program Files\Silhouette America\Silhouette Studio' })).Produto)
+    $sim = 'com.aspexsoftware.Silhouette_Studio', 'com.aspexsoftware.Silhouette_Studio.8', 'Silhouette Studio', 'Silhouette Studio 4.5', 'silhouette-studio-updater', 'Silhouette Studio Cache', '.silhouettestudio', 'Silhouette_Studio-v5.0.123'
+    $nao = 'Silhouette', 'Silhouette Web', 'Silhouette Go', 'com.outra.Studio', 'Visual Studio', 'Studio', 'com.aspexsoftware', 'Silhouette Studio Connect Plugin'
+    foreach ($n in $sim) { if (-not (Test-KNomeRastro $n $sil)) { throw "não reconheceu '$n'" } }
+    foreach ($n in $nao) { if (Test-KNomeRastro $n $sil) { throw "'$n' não é do programa" } }
+    if (Test-KNomeRastro 'Visual Studio Code' @('visualstudio')) { throw 'Visual Studio Code confundido com Visual Studio' }
+    if (Test-KNomeRastro 'org.videolan.vlc' @('chrome')) { throw 'org.videolan.vlc' }
+    "$($sim.Count + $nao.Count + 2) nomes"
+}
+Test-Passo 'Rastros: caça completa com um programa de mentira' {
+    $b = "$env:APPDATA\com.kbenchteste.Programa_Fantasma.8"; $l = "$env:LOCALAPPDATA\FabricaKB\Programa Fantasma"; $ch = 'HKCU:\Software\KBFabrica\Programa Fantasma'
+    $dump = "$env:LOCALAPPDATA\CrashDumps\Programa Fantasma.exe.4242.dmp"; $outro = "$env:APPDATA\Programa Fantasma Plus Editor"
+    $criouDumps = -not (Test-Path "$env:LOCALAPPDATA\CrashDumps")
+    try {
+        foreach ($d in "$b\presets", $l, $outro, (Split-Path $dump)) { New-Item -ItemType Directory $d -Force | Out-Null }
+        'x' * 2048 | Set-Content "$b\presets\a.xml"; 'x' | Set-Content $dump; New-Item $ch -Force | Out-Null
+        $app = [pscustomobject]@{ Nome = 'Programa Fantasma'; Versao = '8.0'; Editor = 'KBFabrica'; Pasta = "$env:ProgramFiles\KBFabrica\Programa Fantasma"; Chave = $null; ChavePS = $null; IconeFonte = ''; WingetId = $null }
+        $r = [Diagnostics.Stopwatch]::StartNew()
+        $x = @(Get-KRastrosApp $app); $ms = $r.ElapsedMilliseconds
+        $cl = @{}; foreach ($i in $x) { $cl[$i.Caminho] = $i.Classe }
+        if ($cl[$b] -ne 'Dados') { throw "pasta do Roaming: '$($cl[$b])'. Achou: $($x.Caminho -join ' | ')" }
+        if ($cl[$l] -ne 'Dados') { throw "pasta dentro de fabricante desconhecido: '$($cl[$l])'" }
+        if ($cl[$dump] -ne 'Certo') { throw "despejo de erro: '$($cl[$dump])'" }
+        if (-not @($x | Where-Object { $_.Tipo -eq 'Chave' -and $_.Caminho -like '*\KBFabrica*' }).Count) { throw 'chave do registro não achada' }
+        if ($cl[$outro]) { throw 'pegou a pasta de outro programa' }
+        $estranho = @($x | Where-Object { $_.Caminho -notmatch 'fantasma|KBFabrica|FabricaKB' }); if ($estranho) { throw "item alheio: $($estranho[0].Caminho)" }
+        "$($x.Count) rastros em $ms ms"
+    } finally {
+        foreach ($d in $b, "$env:LOCALAPPDATA\FabricaKB", $outro, 'HKCU:\Software\KBFabrica') { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue }
+        Remove-Item $dump -Force -ErrorAction SilentlyContinue
+        if ($criouDumps) { Remove-Item (Split-Path $dump) -ErrorAction SilentlyContinue }
+    }
+}
+Test-Passo 'Rastros: programas instalados aqui, sem tocar nos vizinhos' {
+    $apps = @(Get-KAppsInstalados -SemStore | Where-Object Pasta | Select-Object -First 4)
+    foreach ($a in $apps) {
+        foreach ($x in @(Get-KRastrosApp $a | Where-Object Tipo -eq 'Pasta')) {
+            if (Test-KPastaProtegida $x.Caminho) { throw "$($a.Nome): pasta protegida $($x.Caminho)" }
+            $viz = @(Get-KAppsInstalados -SemStore | Where-Object { $_.Pasta -and $_.Pasta.TrimEnd('\') -ne $a.Pasta.TrimEnd('\') -and ((Test-KDentro $_.Pasta $x.Caminho) -or $_.Pasta -eq $x.Caminho) })
+            if ($viz) { throw "$($a.Nome): $($x.Caminho) tem dentro o $($viz[0].Nome)" }
+        }
+    }
+    "$($apps.Count) programas"
+}
+
+if ($falhas) { exit 1 }

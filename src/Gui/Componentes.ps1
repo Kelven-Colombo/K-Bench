@@ -250,3 +250,44 @@ function Initialize-KBarraSelecao {
         [void]$Barra.Children.Add($bt)
     }
 }
+
+# ── Lista grande desenhada em pedaços ──────────────────────────
+# Montar 100 linhas de uma vez trava a janela por mais de 1 s. Aqui o começo sai na hora (o que cabe na tela)
+# e o resto entra aos poucos, sempre depois de clique, rolagem e pintura (prioridade Background).
+#  -Cada recebe (item, $Estado); -Fim recebe ($Estado) quando acaba. Chamar de novo com a mesma chave recomeça.
+#  Quem precisa da lista inteira (filtro, marcar tudo, aplicar) chama Complete-KDesenho antes.
+function Start-KDesenho {
+    param([Parameter(Mandatory)][string]$Chave, [object[]]$Itens = @(), [Parameter(Mandatory)][scriptblock]$Cada, [hashtable]$Estado = @{}, [scriptblock]$Fim, [int]$InicioMs = 90)
+    if (-not $script:KDesenhos) { $script:KDesenhos = @{} }
+    $script:KDesenhos[$Chave] = @{ Itens = @($Itens); I = 0; Cada = $Cada; Estado = $Estado; Fim = $Fim; Marca = [guid]::NewGuid() }
+    Step-KDesenho $Chave $InicioMs
+    Send-KDesenho $Chave
+}
+
+function Step-KDesenho([string]$Chave, [int]$Ms) {
+    $d = $script:KDesenhos[$Chave]
+    if (-not $d) { return }
+    $rel = [Diagnostics.Stopwatch]::StartNew()
+    while ($d.I -lt $d.Itens.Count) {
+        $item = $d.Itens[$d.I]; $d.I++
+        & $d.Cada $item $d.Estado
+        if ($Ms -gt 0 -and $rel.ElapsedMilliseconds -ge $Ms) { break }
+    }
+    if ($d.I -ge $d.Itens.Count) { $script:KDesenhos.Remove($Chave); if ($d.Fim) { & $d.Fim $d.Estado } }
+}
+
+function Send-KDesenho([string]$Chave) {
+    $d = $script:KDesenhos[$Chave]
+    if (-not $d) { return }
+    $acao = [Windows.Threading.DispatcherOperationCallback]{
+        param($x)
+        # Recomeçou nesse meio-tempo: este pedaço não vale mais
+        if ($script:KDesenhos[$x[0]] -and $script:KDesenhos[$x[0]].Marca -eq $x[1]) { Step-KDesenho $x[0] 20; Send-KDesenho $x[0] }
+        $null
+    }
+    [void]$script:KUi.Janela.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Background, $acao, @($Chave, $d.Marca))
+}
+
+function Complete-KDesenho([string]$Chave) {
+    if ($script:KDesenhos -and $script:KDesenhos[$Chave]) { Step-KDesenho $Chave 0 }
+}

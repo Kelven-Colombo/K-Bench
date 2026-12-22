@@ -6,9 +6,32 @@
 # ============================================================
 
 # ── Plano de energia (independente do idioma) ──────────────────
-# powercfg /qh imprime o valor atual AC e DC como os dois últimos "0x..." da saída
+# Nomes curtos do powercfg que o K-Bench usa → GUID, pra ler pela API do Windows (na hora; o powercfg leva ~60 ms por valor)
+function Get-KGuidEnergia([string]$Nome) {
+    $m = @{ sub_buttons = '4f971e89-eebd-4455-a8de-9e59040e7347'; LIDACTION = '5ca83367-6e45-459f-a27b-476b1d01c936'
+            sub_processor = '54533251-82be-4824-96c1-47b60b740d00'; PERFBOOSTMODE = 'be337238-0d82-4146-a960-4f3749d470c7'
+            PERFEPP = '36687f9e-e3a5-4dbf-b1dc-15eb381c6863'; PERFEPP1 = '36687f9e-e3a5-4dbf-b1dc-15eb381c6864'
+            sub_video = '7516b95f-f776-4464-8c53-06167f40cc99'; VIDEOIDLE = '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'
+            sub_sleep = '238c9fa8-0aad-41ed-83f4-97be242c8f20'; HIBERNATEIDLE = '9d7815a6-7ee4-497e-8888-515a05f02364'
+            STANDBYIDLE = '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'; RTCWAKE = 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d'
+            sub_pciexpress = '501a4d13-42af-4429-9fd1-a8218c268e20'; ASPM = 'ee12f906-d277-404b-b6da-e5fa1a576df5' }
+    $g = $m[$Nome]
+    if ($g) { [guid]$g } elseif ($Nome -match '^[0-9a-f-]{36}$') { [guid]$Nome }
+}
+
+# Sem a API: powercfg /qh imprime o valor atual AC e DC como os dois últimos "0x..." da saída
 function Get-KPowerSetting {
     param([Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Set)
+    $gs = Get-KGuidEnergia $Sub; $gv = Get-KGuidEnergia $Set
+    if ($gs -and $gv -and (Initialize-KPowrProf)) {
+        $plano = [guid]::Empty; $ac = [uint32]0; $dc = [uint32]0
+        if ([KBench.PowrProf]::PlanoAtivo([ref]$plano)) {
+            if ([KBench.PowrProf]::PowerReadACValueIndex([IntPtr]::Zero, [ref]$plano, [ref]$gs, [ref]$gv, [ref]$ac) -eq 0 -and
+                [KBench.PowrProf]::PowerReadDCValueIndex([IntPtr]::Zero, [ref]$plano, [ref]$gs, [ref]$gv, [ref]$dc) -eq 0) {
+                return [pscustomobject]@{ AC = [int64]$ac; DC = [int64]$dc }
+            }
+        }
+    }
     $txt = powercfg.exe /qh scheme_current $Sub $Set 2>$null | Out-String
     $hex = @([regex]::Matches($txt, '0x([0-9a-fA-F]{8})') | ForEach-Object { [Convert]::ToInt64($_.Groups[1].Value, 16) })
     if ($hex.Count -lt 2) { return $null }
@@ -37,6 +60,15 @@ function Initialize-KPowrProf {
 [DllImport("powrprof.dll")] public static extern uint PowerGetUserConfiguredDCPowerMode(out Guid mode);
 [DllImport("powrprof.dll")] public static extern uint PowerSetUserConfiguredDCPowerMode(ref Guid mode);
 [DllImport("powrprof.dll")] public static extern uint PowerGetUserConfiguredACPowerMode(out Guid mode);
+[DllImport("powrprof.dll")] public static extern uint PowerReadACValueIndex(IntPtr raiz, ref Guid plano, ref Guid sub, ref Guid ajuste, out uint valor);
+[DllImport("powrprof.dll")] public static extern uint PowerReadDCValueIndex(IntPtr raiz, ref Guid plano, ref Guid sub, ref Guid ajuste, out uint valor);
+[DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr raiz, out IntPtr plano);
+[DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+public static bool PlanoAtivo(out Guid plano) {
+    IntPtr p; plano = Guid.Empty;
+    if (PowerGetActiveScheme(IntPtr.Zero, out p) != 0) return false;
+    plano = (Guid)Marshal.PtrToStructure(p, typeof(Guid)); LocalFree(p); return true;
+}
 '@ -ErrorAction Stop
         $true
     } catch { $false }
@@ -100,7 +132,50 @@ function Get-KGpuDedicada {
     if (-not $dev) { return $null }
     $pd = (Get-PnpDeviceProperty -InstanceId $dev.InstanceId -KeyName DEVPKEY_Device_PowerData -ErrorAction SilentlyContinue).Data
     $estado = if ($pd -and $pd.Length -ge 8) { [BitConverter]::ToInt32($pd, 4) } else { 0 }
-    [pscustomobject]@{ Nome = $dev.FriendlyName; Estado = "D$([math]::Max(0, $estado - 1))"; Acordada = ($estado -eq 1) }
+    [pscustomobject]@{ Nome = $dev.FriendlyName; Id = $dev.InstanceId; Estado = "D$([math]::Max(0, $estado - 1))"; Acordada = ($estado -eq 1) }
+}
+
+# Só o estado agora (1 = acordada), pra amostrar várias vezes: ela dorme e acorda a cada poucos segundos
+function Test-KGpuAcordada([string]$Id) {
+    $pd = (Get-PnpDeviceProperty -InstanceId $Id -KeyName DEVPKEY_Device_PowerData -ErrorAction SilentlyContinue).Data
+    [bool]($pd -and $pd.Length -ge 8 -and [BitConverter]::ToInt32($pd, 4) -eq 1)
+}
+
+# Sobreposição do NVIDIA App (Alt+Z, gravação, estatísticas). A opção "Sobreposição NVIDIA" do app são estes dois
+# valores (4 bytes; 1 = ligada), conferidos em 22/12/2026 comparando o registro antes e depois de desligar no app.
+# Mexer no serviço que a abre (NvContainerLocalSystem) não serve: o NVIDIA App volta ele pra automático ao abrir.
+function Get-KChaveOverlayNvidia { 'HKCU:\Software\NVIDIA Corporation\Global\ShadowPlay\NVSPCAPS' }
+
+function Test-KOverlayNvidiaLigada([string]$Chave = (Get-KChaveOverlayNvidia)) {
+    $v = Get-KValorReg $Chave 'IsShadowPlayEnabledUser'
+    if (-not $v.Existe) { $v = Get-KValorReg $Chave 'IsShadowPlayEnabled' }
+    [bool]($v.Existe -and @($v.Valor)[0])
+}
+
+function Set-KOverlayNvidia([bool]$Ligada, [string]$Chave = (Get-KChaveOverlayNvidia)) {
+    foreach ($n in 'IsShadowPlayEnabled', 'IsShadowPlayEnabledUser') { Set-KValorReg $Chave $n ([byte[]]($(if ($Ligada) { 1 } else { 0 }), 0, 0, 0)) 'Binary' }
+}
+
+# "Ajuste automático" do NVIDIA App (overclock): com ele aplicado, a placa não dorme na bateria (medido: 24 W com,
+# 9 W sem). O estado sai da última linha "applied" do registro do serviço da NVIDIA. Só o app desliga, e só na tomada.
+function Test-KOverclockNvidia([string]$Log = "$env:ProgramData\NVIDIA Corporation\nvtopps\nvtopps.log") {
+    if (-not (Test-Path -LiteralPath $Log)) { return $false }
+    try {
+        $fs = New-Object IO.FileStream $Log, 'Open', 'Read', 'ReadWrite, Delete'   # o serviço mantém o arquivo aberto
+        try { $t = (New-Object IO.StreamReader $fs).ReadToEnd() } finally { $fs.Dispose() }
+    } catch { return $false }
+    $m = [regex]::Matches($t, 'OcPersistor::applyCurves\].*?applied: (\d+)')
+    [bool]($m.Count -and $m[$m.Count - 1].Groups[1].Value -ne '0')
+}
+
+# Sem o NVIDIA App, não devolve nada.
+function Get-KOverlayNvidia {
+    $exes = @('NVIDIA Overlay.exe', 'NVIDIA App.exe' | ForEach-Object { "$env:ProgramFiles\NVIDIA Corporation\NVIDIA App\CEF\$_" } | Where-Object { Test-Path -LiteralPath $_ })
+    if (-not $exes) { return }
+    $k = Get-Item 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' -ErrorAction SilentlyContinue
+    $semPref = @($exes | Where-Object { -not $k -or "$($k.GetValue($_))" -notmatch 'GpuPreference=1' })
+    [pscustomobject]@{ Exes = $exes; SemPreferencia = $semPref; Ligada = (Test-KOverlayNvidiaLigada)
+                       Aberta = [bool](Get-Process 'NVIDIA Overlay' -ErrorAction SilentlyContinue) }
 }
 
 function Get-KProcessosNaGpuDedicada {
@@ -128,6 +203,12 @@ function Get-KServicosGastoes {
         [pscustomobject]@{ Nome = 'ESRV_SVC_QUEENCREEK';     Alvo = 'Disabled'; Motivo = 'Coleta de uso da Intel (SUR/Driver Assistant); acorda a CPU, costuma travar e religa sozinho em manual' }
         # O SurSvc abre o esrv.exe por conta própria mesmo com o serviço acima desativado
         [pscustomobject]@{ Nome = 'SystemUsageReportSvc_QUEENCREEK'; Alvo = 'Disabled'; Motivo = 'Relatório de uso da Intel (SUR); reabre o esrv.exe mesmo com o Energy Server desativado' }
+        [pscustomobject]@{ Nome = 'USER_ESRV_SVC_QUEENCREEK'; Alvo = 'Disabled'; Motivo = 'A mesma coleta da Intel, na conta do usuário' }
+        [pscustomobject]@{ Nome = 'IntelCollectorService';   Alvo = 'Disabled'; Motivo = 'Coletor de uso que veio no lugar do SUR nos apps novos da Intel' }
+        [pscustomobject]@{ Nome = 'IntelTelemetryAgent';     Alvo = 'Disabled'; Motivo = 'Telemetria dos apps da Intel' }
+        # O Driver Assistant continua funcionando quando você abre; só não fica procurando atualização o dia todo
+        [pscustomobject]@{ Nome = 'DSAService';              Alvo = 'Manual';   Motivo = 'Intel Driver Assistant sempre ligado; o K-Bench já procura drivers' }
+        [pscustomobject]@{ Nome = 'DSAUpdateService';        Alvo = 'Manual';   Motivo = 'Atualizador do Intel Driver Assistant' }
     )
 }
 
@@ -167,11 +248,11 @@ function Get-KAgentesTimer {
                 Where-Object { (Split-Path $_.Caminho -Leaf) -notin 'powershell.exe', 'pwsh.exe', 'dwm.exe', 'audiodg.exe', 'svchost.exe' })
     $exes = @($timers | ForEach-Object { Split-Path $_.Caminho -Leaf } | Sort-Object -Unique)
     $servicos = Get-CimInstance Win32_Service -ErrorAction SilentlyContinue
-    $tarefas  = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft\*' }
+    $tarefas  = @(Get-KTarefasTerceiros)
     $agentes = foreach ($exe in $exes) {
         $nomeBase = [IO.Path]::GetFileNameWithoutExtension($exe)
         $svc = @($servicos | Where-Object { $_.PathName -match [regex]::Escape($exe) })
-        $tsk = @($tarefas | Where-Object { ($_.Actions.Execute -join ' ') -match [regex]::Escape($nomeBase) })
+        $tsk = @($tarefas | Where-Object { ($_.Acoes.Execute -join ' ') -match [regex]::Escape($nomeBase) })
         $caminho = if ($svc) { ($svc[0].PathName -replace '^"([^"]+)".*$', '$1' -replace '^(\S+\.exe).*$', '$1') }
         if (-not $caminho) { $caminho = (Get-Process -Name $nomeBase -ErrorAction SilentlyContinue | Select-Object -First 1).Path }
         $empresa = if ($caminho -and (Test-Path $caminho)) { (Get-Item $caminho).VersionInfo.CompanyName }
@@ -179,7 +260,7 @@ function Get-KAgentesTimer {
             Exe = $exe; Empresa = $empresa; Auxiliar = $false
             CaminhoAnalise = ($timers | Where-Object { (Split-Path $_.Caminho -Leaf) -eq $exe } | Select-Object -First 1).Caminho
             Servicos = @($svc | ForEach-Object { [pscustomobject]@{ Nome = $_.Name; Exibicao = $_.DisplayName; StartMode = $_.StartMode } })
-            Tarefas  = @($tsk | ForEach-Object { [pscustomobject]@{ Caminho = $_.TaskPath; Nome = $_.TaskName; Estado = "$($_.State)" } })
+            Tarefas  = @($tsk | ForEach-Object { [pscustomobject]@{ Caminho = $_.TaskPath; Nome = $_.TaskName; Estado = $_.Estado } })
             Corrigivel = [bool]($svc -or $tsk) -and ($empresa -notmatch 'Microsoft')
         }
     }
@@ -269,6 +350,7 @@ function Get-KDiagBateriaEnergia {
             $autonomia = if ($med -gt 0) { [math]::Round($full / 1000 / $med, 1) }
             $st = if ($med -gt 18) { 'Critico' } elseif ($med -gt 11) { 'Atencao' } else { 'OK' }
             $det = "Mediana {0:N1} W (mín {1:N1} W, máx {2:N1} W) em {3} descargas → ~{4} h com carga total" -f $med, $min, $max, $watts.Count, $autonomia
+            if ($acer -and $acer.LimiteAtivo -and $autonomia) { $det += " (~{0:N1} h saindo dos 80% do limite de carga)" -f ($autonomia * 0.8) }
             $rec = @()
             if ($st -ne 'OK') { $rec += 'Consumo alto pra uso leve (o normal pra notebook Intel H em repouso é ~6-10 W). Aplique as correções de turbo/modo de energia e veja os processos e a GPU abaixo.' }
             if ($max -gt 2.5 * $min) { $rec += 'O consumo varia muito entre usos: é isso que faz a estimativa de tempo "ficar louca".' }
@@ -344,7 +426,7 @@ function Get-KDiagBateriaEnergia {
     }
     $epp = Get-KPowerSetting sub_processor PERFEPP
     if ($epp) {
-        $st = if ($epp.DC -lt 60) { 'Atencao' } else { 'OK' }
+        $st = if ($epp.DC -lt 70) { 'Atencao' } else { 'OK' }
         $rec = if ($st -ne 'OK') { 'Preferência do processador puxada pra desempenho na bateria. Pra economia, use 70 ou mais.' }
         & $add (New-KAchado 'Plano de energia' 'Preferência de energia (EPP)' $st "Na bateria: $($epp.DC) | Na tomada: $($epp.AC)  (0 = desempenho, 100 = economia)" $rec)
     }
@@ -390,11 +472,23 @@ function Get-KDiagBateriaEnergia {
     # 8. GPU dedicada
     $gpu = Get-KGpuDedicada
     if ($gpu) {
+        # Uma foto só engana: ela dorme e acorda. São 10 em 5 s, antes de ler os contadores (que podem acordá-la)
+        $n = 0; for ($i = 0; $i -lt 10; $i++) { if (Test-KGpuAcordada $gpu.Id) { $n++ }; Start-Sleep -Milliseconds 400 }
+        $gpu.Acordada = $n -ge 3
         $procs = @(Get-KProcessosNaGpuDedicada | Sort-Object -Unique)
-        $det = "$($gpu.Nome): $(if ($gpu.Acordada) { 'ACORDADA (D0)' } else { "dormindo ($($gpu.Estado))" })$(if ($procs) { " | processos usando: $($procs -join ', ')" })"
+        $det = "$($gpu.Nome): $(if ($n -eq 10) { 'ACORDADA o tempo todo' } elseif ($n) { "acordada em $($n * 10)% do tempo (devia dormir)" } else { 'dormindo' })$(if ($procs) { " | processos usando: $($procs -join ', ')" })"
         $st = if ($gpu.Acordada -and -not $naTomada) { 'Critico' } elseif ($procs) { 'Atencao' } else { 'OK' }
         $rec = if ($procs) { 'Cada processo com a GPU dedicada aberta pode mantê-la acordada (+5 a 15 W). Feche-os na bateria ou configure-os pra usar a GPU integrada (Configurações > Sistema > Tela > Elementos gráficos).' }
         & $add (New-KAchado 'GPU' 'GPU dedicada' $st $det $rec)
+        if (Test-KOverclockNvidia) {
+            & $add (New-KAchado 'GPU' 'Ajuste automático da NVIDIA (overclock)' $(if ($naTomada) { 'Atencao' } else { 'Critico' }) 'Ligado: pode impedir a placa de dormir na bateria (num Nitro V15, 24 W com ele e 9 W sem)' `
+                'Com o carregador ligado, abra NVIDIA App > Sistema > Desempenho, clique em Restaurar e desligue o Ajuste automático. Na bateria o botão fica cinza. O ganho dele em jogo é pequeno.')
+        }
+        $ovn = Get-KOverlayNvidia
+        if ($ovn -and $ovn.Ligada) {
+            & $add (New-KAchado 'GPU' 'Sobreposição da NVIDIA (Alt+Z)' Info "Ligada: abre no login e fica rodando$(if ($ovn.Aberta) { ' (aberta agora)' })" `
+                'Se você não grava jogo pelo Alt+Z, a correção "Sobreposição da NVIDIA desligada" desliga essa opção do NVIDIA App, com desfazer. Sozinha ela pode não bastar pra placa dormir.')
+        }
     }
     $pref = Get-ItemProperty 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' -ErrorAction SilentlyContinue
     if ($pref) {
@@ -491,7 +585,9 @@ function Get-KCorrecoesEnergia {
         [pscustomobject]@{ Id = 'WakeRede'; Nome = 'Rede não acorda o PC'; Tipo = 'wakerede'; Ajustes = @()
             Descricao = 'Impede que a placa de rede acorde o notebook (Wake-on-LAN).' }
         [pscustomobject]@{ Id = 'Servicos'; Nome = 'Serviços da Intel que gastam à toa'; Tipo = 'servicos'; Ajustes = @()
-            Descricao = 'PresentMon (Intel) em manual; Energy Server (Intel SUR) desativado, porque ele religa sozinho em manual.' }
+            Descricao = 'Telemetria da Intel desativada (Energy Server, coletor de uso, agente de telemetria); PresentMon e Driver Assistant em manual. Vídeo, som e Wi-Fi não dependem deles.' }
+        [pscustomobject]@{ Id = 'GpuDorme'; Nome = 'Sobreposição da NVIDIA desligada (Alt+Z)'; Tipo = 'gpudorme'; Ajustes = @()
+            Descricao = 'Desliga a opção "Sobreposição NVIDIA" do NVIDIA App (Alt+Z, gravação de tela), um programa a menos em segundo plano, e põe o app na GPU integrada. Os jogos e o driver não mudam. Se você grava jogo pelo Alt+Z, não use.' }
     )
 }
 
@@ -550,7 +646,7 @@ function Test-KCorrecaoNecessaria {
                     'Hibernar'  { $v.DC -eq 0 -or $v.DC -gt 7200 }
                     'Suspender' { $v.DC -eq 0 -or $v.DC -gt 1800 }
                     'Tela'      { $v.DC -eq 0 -or $v.DC -gt 600 }
-                    'Epp'       { $v.DC -lt 60 }
+                    'Epp'       { $v.DC -lt 70 }
                     default     { $v.DC -ne $a.DC }
                 })
             }
@@ -569,6 +665,7 @@ function Test-KCorrecaoNecessaria {
                 $s -and "$($s.StartType)" -ne $_.Alvo -and -not ($_.Alvo -eq 'Manual' -and "$($s.StartType)" -eq 'Disabled')
             })
         }
+        'gpudorme'    { $o = Get-KOverlayNvidia; [bool]($o -and ($o.Ligada -or $o.SemPreferencia)) }
         'agentes'     {
             $ag = Get-KAgentesTimer
             [bool]($ag -and ($ag.Agentes | Where-Object Corrigivel | Where-Object {
@@ -586,7 +683,7 @@ function Get-KSituacaoCorrecoes {
     foreach ($c in Get-KCorrecoesEnergia) {
         $precisa  = [bool](Test-KCorrecaoNecessaria $c)
         $aplicada = $estado.ContainsKey($c.Id)
-        $situacao = if ($aplicada -and $precisa) { 'Não pegou' } elseif ($aplicada) { 'Aplicada pelo K-Bench' } elseif ($precisa) { 'Recomendada' } else { 'Já está OK' }
+        $situacao = if ($aplicada -and $precisa -and $c.Tipo -in 'servicos', 'agentes', 'gpudorme') { 'Incompleta' } elseif ($aplicada -and $precisa) { 'Não pegou' } elseif ($aplicada) { 'Aplicada pelo K-Bench' } elseif ($precisa) { 'Recomendada' } else { 'Já está OK' }
         if ($c.Id -eq 'Agentes' -and -not $aplicada -and -not $precisa -and -not (Get-KUltimaAnaliseEnergia)) { $situacao = 'Rode a Análise de 60 s' }
         if ($situacao -eq 'Recomendada' -and $ignoradas -contains $c.Id) { $situacao = 'Ignorada'; $precisa = $false }
         [pscustomobject]@{
@@ -648,6 +745,32 @@ function Invoke-KCorrecaoEnergia {
                         Write-KLog "$($svc.DisplayName): $(if ($s.Alvo -eq 'Disabled') { 'desativado' } else { 'manual' })" Detalhe
                     } catch { Write-KLog "$($svc.DisplayName): não foi possível alterar ($($_.Exception.Message))" Aviso }
                 })
+                if ($reaplicar) {   # serviço novo na lista, ou que o fabricante religou: vale o "antes" mais antigo
+                    $ja = @($estado[$Id].Servicos | Where-Object { $_ })
+                    $antes.Servicos = $ja + @($antes.Servicos | Where-Object { $_.Nome -notin @($ja | ForEach-Object Nome) })
+                }
+            }
+            'gpudorme' {
+                $o = Get-KOverlayNvidia
+                if (-not $o) { throw 'NVIDIA App não encontrado' }
+                $k = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+                $antes.Prefs = @(foreach ($e in $o.SemPreferencia) { $v = Get-KValorReg $k $e; @{ Exe = $e; Valor = $(if ($v.Existe) { "$($v.Valor)" } else { $null }) }; Set-KValorReg $k $e 'GpuPreference=1;' 'String' })
+                $antes.OverlayLigada = $o.Ligada
+                if ($o.Ligada) {
+                    # Com o serviço parado, pra ele não regravar o valor antigo; volta em seguida e já lê o novo
+                    $rodando = (Get-Service NvContainerLocalSystem -ErrorAction SilentlyContinue).Status -eq 'Running'
+                    if ($rodando) { Stop-Service NvContainerLocalSystem -Force -ErrorAction SilentlyContinue }
+                    try {
+                        Get-Process 'NVIDIA Overlay' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                        Set-KOverlayNvidia $false
+                    } finally { if ($rodando) { Start-Service NvContainerLocalSystem -ErrorAction SilentlyContinue } }
+                    Write-KLog 'Opção "Sobreposição NVIDIA" do NVIDIA App: desligada' Detalhe
+                }
+                if ($reaplicar) {
+                    $antes.Prefs = @($estado[$Id].Prefs) + $antes.Prefs
+                    $antes.Servicos = @($estado[$Id].Servicos)   # até a 1.5.0 de teste, o serviço ia pra manual
+                    $antes.OverlayLigada = [bool]($estado[$Id].OverlayLigada -or $antes.OverlayLigada)
+                }
             }
             'agentes' {
                 $ag = Get-KAgentesTimer
@@ -680,7 +803,7 @@ function Invoke-KCorrecaoEnergia {
                 if (-not ($antes.Servicos + $antes.Tarefas)) { throw 'nenhum serviço ou tarefa pra desativar' }
             }
         }
-        if ($reaplicar -and $c.Tipo -ne 'agentes') { $antes = $estado[$Id] }
+        if ($reaplicar -and $c.Tipo -notin 'agentes', 'servicos', 'gpudorme') { $antes = $estado[$Id] }
         $estado[$Id] = $antes
         Save-KEstadoEnergia $estado
         if ((Get-KCorrecoesIgnoradas) -contains $Id) { Set-KCorrecaoIgnorada $Id $false }
@@ -709,7 +832,9 @@ function Undo-KCorrecaoEnergia {
             }
             'overlay'  { Set-KOverlayEnergiaDC "$($antes.Overlay)" }
             'wakerede' { foreach ($r in @($antes.Dispositivos)) { if ($r) { powercfg.exe /deviceenablewake "$r" | Out-Null } } }
-            { $_ -in 'servicos', 'agentes' } {
+            { $_ -in 'servicos', 'agentes', 'gpudorme' } {
+                foreach ($p in @($antes.Prefs)) { if ($p) { Set-KValorReg 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' $p.Exe $(if ($p.Valor -is [string]) { $p.Valor } else { $null }) 'String' } }
+                if ($c.Tipo -eq 'gpudorme' -and $antes.OverlayLigada) { Set-KOverlayNvidia $true; Write-KLog 'A sobreposição volta ao reiniciar o PC ou abrir o NVIDIA App.' Detalhe }
                 foreach ($s in @($antes.Servicos)) {
                     if (-not $s) { continue }
                     Set-Service $s.Nome -StartupType $s.StartType -ErrorAction SilentlyContinue

@@ -337,7 +337,7 @@ function Get-KImpressorasInstaladas {
         $po = $portas[$i.PortName]; $en = $epsonNet[$i.PortName]
         $mac = if ($en.MacAddress) { "$($en.MacAddress)".ToUpper() } elseif ($i.PortName -match '^KB_([0-9A-F]{12})$') { $Matches[1] } else { '' }
         # Fila WSD da Epson vem como "EPSON1A2B3C (L3250 Series)": o código é o final do MAC
-        $macFim = if ($mac) { $mac.Substring(6) } elseif ($i.Name -match 'EPSON([0-9A-F]{6})') { $Matches[1].ToUpper() } else { '' }
+        $macFim = if ($mac) { $mac.Substring(6) } elseif ($i.Name -match 'EPSON([0-9A-F]{6})\b') { $Matches[1].ToUpper() } else { '' }
         $host_ = if ($po.PrinterHostAddress) { $po.PrinterHostAddress } elseif ($en) { $en.PrinterAddress } else { '' }
         $dv = $drivers[$i.DriverName]
         $ver = if ($dv.DriverVersion) { ConvertTo-KVersaoDriver $dv.DriverVersion }

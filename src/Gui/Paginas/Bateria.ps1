@@ -6,9 +6,12 @@ function Update-KListaEnergia {
     $u.PnlEnergia.Children.Clear()
     $script:KInterruptoresEnergia = @()
     $primeira = $true
-    foreach ($s in $Situacoes) {
+    # O que falta aplicar vem primeiro
+    $falta = { $_.Recomendada -or $_.Situacao -in 'Não pegou', 'Incompleta' }
+    foreach ($s in @($Situacoes | Where-Object $falta) + @($Situacoes | Where-Object { -not (& $falta) })) {
         $etq, $cor = switch ($s.Situacao) {
             'Não pegou'             { 'Não pegou: aplique de novo', 'Atencao' }
+            'Incompleta'            { 'Falta uma parte: aplique de novo', 'Atencao' }
             'Aplicada pelo K-Bench' { 'Aplicada', 'Ok' }
             'Recomendada'           { if ($s.Recomendada) { 'Recomendada', 'Atencao' } else { 'Opcional', 'Neutro' } }
             'Rode a Análise de 60 s' { 'Rode a Análise de 60 s', 'Neutro' }
@@ -78,7 +81,7 @@ function Initialize-KPaginaBateria {
         $aplicar = @(); $desfazer = @(); $ignorar = @()
         foreach ($cb in $script:KInterruptoresEnergia) {
             $s = $cb.Tag
-            if ($cb.IsChecked -and (-not $s.Aplicada -or $s.Situacao -eq 'Não pegou')) { $aplicar += $s.Id }
+            if ($cb.IsChecked -and (-not $s.Aplicada -or $s.Situacao -in 'Não pegou', 'Incompleta')) { $aplicar += $s.Id }
             if (-not $cb.IsChecked -and $s.Aplicada) { $desfazer += $s.Id }
             # Recomendada e desligada de propósito: para de recomendar (volta se ligar de novo)
             if (-not $cb.IsChecked -and $s.Recomendada -and -not $s.Aplicada) { $ignorar += $s.Id }

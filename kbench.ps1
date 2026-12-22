@@ -11,6 +11,7 @@
 #    .\kbench.ps1 -Bateria                          (diagnóstico de bateria/energia + correções disponíveis)
 #    .\kbench.ps1 -CorrecaoEnergia Tampa,Turbo     /  -DesfazerEnergia Turbo
 #    .\kbench.ps1 -Otimizar Recomendado  /  -Tweaks Id1,Id2  /  -DesfazerTweaks Id  /  -ListarTweaks
+#    .\kbench.ps1 -Dns Cloudflare|Google|Quad9|AdGuard|...|Automatico   (Automatico volta ao que estava)
 #    .\kbench.ps1 -Limite80 Ligar|Desligar  /  -Calibrar Iniciar|Encerrar   (bateria Acer, pela BIOS)
 #    .\kbench.ps1 -TesteConsumo                     (mede W parado / vídeo / navegação, na bateria)
 #    .\kbench.ps1 -Preset Basico|MC|Tecnico|Dev|Runtimes  /  -Instalar Chrome,VLC  /  -Desinstalar Id
@@ -19,7 +20,7 @@
 #    .\kbench.ps1 -ProcurarImpressoras                (lista as impressoras da rede)
 #    .\kbench.ps1 -Drivers  /  -AtualizarDrivers  /  -BackupDrivers E:\  [-SemVideo]  /  -RestaurarDrivers E:\Drivers_...  /  -LimparDrivers
 #    .\kbench.ps1 -AnalisarLimpeza  /  -Limpar Recomendado  /  -Limpar Temporarios,Inicializacao   (aba Limpeza)
-#    .\kbench.ps1 -ListarInstalados  /  -DesinstalarCompleto "Nome*" [-Forcar]   (desinstala + remove rastros)
+#    .\kbench.ps1 -ListarInstalados  /  -DesinstalarCompleto "Nome*" [-Forcar] [-LimpezaTotal]   (desinstala + remove rastros; -LimpezaTotal leva configurações e presets)
 # ============================================================
 [CmdletBinding()]
 param(
@@ -62,6 +63,8 @@ param(
     [switch]$AnalisarLimpeza,
     [string]$DesinstalarCompleto,
     [switch]$Forcar,
+    [switch]$LimpezaTotal,
+    [ValidateSet('Automatico','Cloudflare','Google','Quad9','CloudflareSeguro','CloudflareFamilia','AdGuard')][string]$Dns,
     [switch]$Silencioso
 )
 
@@ -96,7 +99,7 @@ if (-not (Test-KAdmin)) {
 # ── GUI ────────────────────────────────────────────────────────
 $temAcao = $Manutencao -or $Diagnostico -or $Reparo -or $ListarReparos -or $Bateria -or $CorrecaoEnergia -or $DesfazerEnergia -or $TesteConsumo -or $Limite80 -or $Calibrar -or $Otimizar -or $Tweaks -or $DesfazerTweaks -or $ListarTweaks -or
             $Preset -or $Instalar -or $Desinstalar -or $AtualizarProgramas -or $ListarProgramas -or $ListarInstalados -or $DesinstalarCompleto -or $Perfil -or $ListarPerfis -or $ProcurarImpressoras -or
-            $Drivers -or $AtualizarDrivers -or $BackupDrivers -or $RestaurarDrivers -or $LimparDrivers -or $Limpar -or $AnalisarLimpeza
+            $Drivers -or $AtualizarDrivers -or $BackupDrivers -or $RestaurarDrivers -or $LimparDrivers -or $Limpar -or $AnalisarLimpeza -or $Dns
 if (-not $temAcao) {
     Show-KGui
     return
@@ -140,6 +143,7 @@ if ($Otimizar -or $Tweaks -or $DesfazerTweaks) {
     if ($ids) { New-KPontoRestauracao 'K-Bench - otimizações' | Out-Null }
     Invoke-KTweaks -Aplicar $ids -Desfazer $DesfazerTweaks -TodosUsuarios (-not $SoEstaConta)
 }
+if ($Dns) { Write-KLog 'DNS' Titulo; Set-KDns $Dns }
 if ($ListarProgramas) {
     Get-KSituacaoProgramas | Format-Table Categoria, Id, Situacao, Nome -AutoSize | Out-String -Width 200 | Write-Host
 }
@@ -192,7 +196,7 @@ if ($ListarInstalados) {
 if ($DesinstalarCompleto) {
     Write-KLog "Desinstalar: $DesinstalarCompleto" Titulo
     New-KPontoRestauracao "K-Bench - desinstalar $DesinstalarCompleto" | Out-Null
-    Invoke-KDesinstalacaoCompleta -Nome $DesinstalarCompleto -Forcar:$Forcar
+    Invoke-KDesinstalacaoCompleta -Nome $DesinstalarCompleto -Forcar:$Forcar -Total:$LimpezaTotal
 }
 if ($AtualizarProgramas) { Write-KLog 'Atualizar programas' Titulo; Update-KProgramas }
 

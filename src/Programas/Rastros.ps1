@@ -479,6 +479,7 @@ function Get-KRastrosInstalacao($App, $Palavras) {
             $cn = ConvertTo-KChaveNome $i.Caminho
             $doNome = @($nomes | Where-Object { $cn.Contains($_) }).Count -or ($i.Tipo -eq 'Chave' -and @($reg.Desinstalar) -contains (Split-Path $i.Caminho -Leaf))
             [pscustomobject]@{ Tipo = $i.Tipo; Caminho = $i.Caminho; Confianca = $(if ($user -or -not $doNome) { 'Média' } else { 'Alta' })
+                               Classe = $(if (-not $doNome) { 'Conferir' } elseif ($user) { 'Dados' } else { 'Certo' })
                                Obs = $(if ($doNome) { 'criado na instalação (anotado pelo K-Bench)' } else { 'criado durante a instalação, sem o nome do programa (confira)' }) }
         }
     }

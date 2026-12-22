@@ -156,10 +156,7 @@ function Get-KDiagInicializacao {
     New-KAchado 'Inicialização' 'Programas na inicialização' $st "$n ativo(s): $lista" $rec
 
     # Tarefas agendadas de terceiros que rodam no logon/boot
-    $tarefas = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {
-        $_.TaskPath -notlike '\Microsoft\*' -and $_.State -ne 'Disabled' -and
-        ($_.Triggers | Where-Object { $_.CimClass.CimClassName -in 'MSFT_TaskLogonTrigger', 'MSFT_TaskBootTrigger' })
-    }
+    $tarefas = Get-KTarefasTerceiros | Where-Object { $_.Estado -ne 'Disabled' -and ($_.Gatilhos | Where-Object { $_ -in 8, 9 }) }
     if ($tarefas) {
         New-KAchado 'Inicialização' 'Tarefas agendadas (logon/boot)' Info "$(@($tarefas).Count): $(($tarefas.TaskName | Select-Object -First 15) -join ', ')"
     }
@@ -395,13 +392,11 @@ function Get-KDiagnostico {
     }
     $achados = New-Object System.Collections.Generic.List[object]
     Start-KEtapas $etapas.Count 'Diagnóstico'
-    foreach ($nome in $etapas.Keys) {
-        Step-KEtapa $nome
-        try {
-            foreach ($a in @(& $etapas[$nome])) { if ($a) { $achados.Add($a) } }
-        } catch {
-            $achados.Add((New-KAchado 'Diagnóstico' $nome Info "Não foi possível verificar: $($_.Exception.Message)"))
-        }
+    # Só leitura e uma não depende da outra: rodam juntas (a mais demorada dita o tempo, não a soma)
+    $feitas = Invoke-KParalelo $etapas
+    foreach ($nome in $feitas.Keys) {
+        foreach ($a in $feitas[$nome].Saida) { if ($a) { $achados.Add($a) } }
+        if ($feitas[$nome].Erro) { $achados.Add((New-KAchado 'Diagnóstico' $nome Info "Não foi possível verificar: $($feitas[$nome].Erro)")) }
     }
     Stop-KEtapas
 

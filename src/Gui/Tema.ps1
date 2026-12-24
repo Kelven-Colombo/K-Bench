@@ -5,7 +5,7 @@
 # ============================================================
 
 function Get-KCoresTema([bool]$Claro) {
-    # nome = escuro, claro. "A>B" é degradê vertical; "(A)" é luz radial.
+    # nome = escuro, claro. "A>B" é degradê vertical, "A/B" na diagonal, "A|B" na horizontal; "(A)" é luz radial.
     $t = [ordered]@{
         # Superfícies
         Fundo        = '#0A101D', '#F4F6FB'
@@ -14,7 +14,6 @@ function Get-KCoresTema([bool]$Claro) {
         Borda        = '#3C4A73', '#DBE1EC'
         Linha        = '#1AFFFFFF', '#DBE1EC'
         SegFundo     = '#1A2440', '#E4E9F3'
-        SegAtivo     = '#3C4A73', '#FFFFFF'
         Console      = '#0D1526', '#FFFFFF'
         Trilho       = '#6C7DAB', '#8592AB'
         Polegar      = '#3C4A73', '#B4BFD2'
@@ -27,12 +26,18 @@ function Get-KCoresTema([bool]$Claro) {
         # Marca e estados
         Acento       = '#3668D6', '#2753B8'
         Principal    = '#3668D6>#2753B8', '#3668D6>#2753B8'
+        PrincipalTexto = '#FFFFFF', '#FFFFFF'
+        Topo         = '#3668D6', '#2753B8'   # aba ligada: cheia da área
+        TopoFundo    = '#0D1526', '#FFFFFF'   # cabeçalho e barra de título: lisos, iguais em toda área
+        Fio          = '#3668D6', '#2753B8'   # a cor da área embaixo do cabeçalho
         Sombra       = '#2753B8', '#2753B8'
         Hover        = '#1A3373', '#DBE6FD'
         Foco         = '#4CC9F0', '#5B86E5'
         LigadoFundo  = '#10263F', '#EFF4FF'
         LigadoBorda  = '#4CC9F0', '#2753B8'
         LigadoTexto  = '#D9F4FD', '#1A3373'
+        DicaFundo    = '#273354', '#FFFFFF'
+        DicaTexto    = '#E9EDF5', '#101828'
         # Situação (números grandes e texto)
         Vermelho     = '#FF6B72', '#C10007'
         Laranja      = '#FFB900', '#7B3306'
@@ -55,9 +60,6 @@ function Get-KCoresTema([bool]$Claro) {
         LadoTexto    = '#A6FFFFFF', '#A6FFFFFF'
         LadoForte    = '#FFFFFF', '#FFFFFF'
         LadoHover    = '#14FFFFFF', '#14FFFFFF'
-        LadoAtivo    = '#244CC9F0', '#244CC9F0'
-        LadoContorno = '#474CC9F0', '#474CC9F0'
-        LadoIcone    = '#4CC9F0', '#4CC9F0'
     }
     $r = @{}
     foreach ($k in $t.Keys) { $r[$k] = $t[$k][[int]$Claro] }
@@ -69,6 +71,10 @@ function New-KPincel([string]$Valor) {
     if ($Valor -match '^\((.+)\)$') {
         $c = & $cor $Matches[1]
         $p = New-Object Windows.Media.RadialGradientBrush $c, ([Windows.Media.Color]::FromArgb(0, $c.R, $c.G, $c.B))
+    } elseif ($Valor -match '^(.+)/(.+)$') {
+        $p = New-Object Windows.Media.LinearGradientBrush (& $cor $Matches[1]), (& $cor $Matches[2]), (New-Object Windows.Point 0, 0), (New-Object Windows.Point 1, 1)
+    } elseif ($Valor -match '^(.+)\|(.+)$') {
+        $p = New-Object Windows.Media.LinearGradientBrush (& $cor $Matches[1]), (& $cor $Matches[2]), 0
     } elseif ($Valor -match '^(.+)>(.+)$') {
         $p = New-Object Windows.Media.LinearGradientBrush (& $cor $Matches[1]), (& $cor $Matches[2]), 90
     } else {
@@ -102,21 +108,23 @@ function Set-KTema($Janela, [string]$Tema) {
     $claro = Test-KTemaClaro $Tema
     $cores = Get-KCoresTema $claro
     foreach ($k in $cores.Keys) { $Janela.Resources[$k] = (New-KPincel $cores[$k]).PSObject.BaseObject }
+    Set-KAreasTema $claro
     $script:KTemaAtual = @{ Tema = $Tema; Claro = $claro }
-    Set-KBarraTitulo $Janela $claro $cores.Fundo
+    Set-KBarraTitulo $Janela
     if ($script:KUi.TxtTema) { $script:KUi.TxtTema.Text = "Tema: $($Tema.ToLower())" }
 }
 
-function Set-KBarraTitulo($Janela, [bool]$Claro, [string]$Fundo) {
-    # Barra de título clara/escura (Windows 10 20H1+/11) e na cor do fundo (Windows 11)
+# Barra de título clara ou escura como o tema (Windows 10 20H1+/11) e na cor do cabeçalho (Windows 11)
+function Set-KBarraTitulo($Janela) {
     try {
         $h = (New-Object Windows.Interop.WindowInteropHelper $Janela).Handle
         if ($h -eq [IntPtr]::Zero) { return }
         if (-not ('KBench.Dwm' -as [type])) {
             Add-Type -Namespace KBench -Name Dwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);'
         }
-        $v = [int](-not $Claro); [void][KBench.Dwm]::DwmSetWindowAttribute($h, 20, [ref]$v, 4)
-        $c = [Windows.Media.ColorConverter]::ConvertFromString($Fundo)
+        $claro = [bool]$script:KTemaAtual.Claro
+        $v = [int](-not $claro); [void][KBench.Dwm]::DwmSetWindowAttribute($h, 20, [ref]$v, 4)
+        $c = [Windows.Media.ColorConverter]::ConvertFromString((Get-KCoresTema $claro).TopoFundo)
         $bgr = [int]$c.R + 256 * [int]$c.G + 65536 * [int]$c.B
         [void][KBench.Dwm]::DwmSetWindowAttribute($h, 35, [ref]$bgr, 4)
     } catch {}

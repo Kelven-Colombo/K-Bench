@@ -3,7 +3,8 @@
 #  (diagnósticos só de leitura). Útil pra revisar o visual sem abrir a janela.
 #    powershell -STA -ExecutionPolicy Bypass -File .\tools\Preview-KGui.ps1 -Saida C:\temp\kbench
 # ============================================================
-param([string]$Saida = (Join-Path $env:TEMP 'kbench-preview'), [switch]$SemDados, [switch]$DriversOnline, [ValidateSet('Claro', 'Escuro')][string]$Tema = 'Escuro')
+param([string]$Saida = (Join-Path $env:TEMP 'kbench-preview'), [switch]$SemDados, [switch]$DriversOnline, [ValidateSet('Claro', 'Escuro')][string]$Tema = 'Escuro',
+      [int]$Largura = 1200, [int]$Altura = 800)
 
 $raiz = Split-Path $PSScriptRoot
 foreach ($a in Get-ChildItem (Join-Path $raiz 'src') -Recurse -Filter *.ps1 | Sort-Object FullName) { . $a.FullName }
@@ -31,16 +32,17 @@ if (-not $SemDados) {
 }
 
 # Monta a janela pelo mesmo caminho da GUI (sem ShowDialog e sem as cargas em segundo plano)
+$script:KSemAnimacao = $true   # fotografa o estado final
 $KB.LogSink = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
 $janela = New-KJanela
 # A navegação dispararia as leituras em segundo plano (e o processo não terminaria até o winget acabar)
 function Start-KSegundoPlano { }
 $ui = $script:KUi
 Set-KTema $janela $Tema
-$ui.TxtVersao.Text = "K-Bench $($KB.Versao)"
+$ui.TxtVersao.Text = "K-Bench $($KB.Versao)"; $ui.TxtMaquina.Text = "PC-EXEMPLO`nWindows 11"
 
 $ordem = @{ Critico = 0; Atencao = 1; Info = 2; OK = 3 }
-if ($diag) { $ui.DgAchados.ItemsSource = @($diag | Sort-Object { $ordem[$_.Status] }); Set-KContagem $diag }
+if ($diag) { $script:KAchados = $diag; Show-KAchados }
 if ($bat)  { $ui.DgBateria.ItemsSource = @($bat | Sort-Object { $ordem[$_.Status] }) }
 if ($corr) { Update-KListaEnergia $corr }
 if ($tw) { $script:KTweaksCarregados = $true; Update-KListaTweaks $tw; Complete-KDesenho 'Tweaks' }
@@ -53,12 +55,12 @@ $ui.TxtLog.Text = "  K-Bench $($KB.Versao) | prévia`r`n`r`n===[ Diagnóstico ]=
 $ui.PbOcupado.Visibility = 'Visible'; $ui.PbOcupado.IsIndeterminate = $false; $ui.PbOcupado.Value = 37.5; $ui.TxtPct.Text = '37%'; $ui.TxtPct.Visibility = 'Visible'
 $ui.TxtStatus.Text = 'Instalando: Google Chrome (2 de 4)  ·  Baixando  45 MB de 120 MB'
 
-$janela.WindowStartupLocation = 'Manual'; $janela.Left = -5000; $janela.Top = 0
+$janela.Width = $Largura; $janela.Height = $Altura; $janela.WindowStartupLocation = 'Manual'; $janela.Left = -5000; $janela.Top = 0
 $janela.ShowInTaskbar = $false; $janela.ShowActivated = $false
 $janela.Show()
 # o fundo entra antes do primeiro quadro: sem isso a luz de fundo e o texto saem errados no PNG
 $janela.Content.Background = $janela.FindResource('Fundo'); $janela.UpdateLayout(); Invoke-KPump
-foreach ($pg in 'Diagnostico', 'Manutencao', 'Reparos', 'Tweaks', 'Programas', 'Pacotes', 'Drivers', 'Impressoras', 'Perfis', 'Bateria') {
+foreach ($pg in 'Diagnostico', 'Manutencao', 'Limpeza', 'Reparos', 'Tweaks', 'Programas', 'Pacotes', 'Drivers', 'Impressoras', 'Perfis', 'Bateria') {
     $ui["Nav$pg"].IsChecked = $true   # a navegação da própria janela troca a página
     $janela.UpdateLayout(); Invoke-KPump; Invoke-KPump
     $c = $janela.Content

@@ -4,10 +4,11 @@
 
 function Set-KFiltroApps {
     $u = $script:KUi
-    $t = $u.TxtBuscaApps.Text.Trim()
+    $termos = @($u.TxtBuscaApps.Text -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ })   # "mcafee | norton" = um ou outro
     $soAtualizar = [bool]$u.RbAppsAtualizar.IsChecked
     $u.DgApps.ItemsSource = @($script:KAppsLista | Where-Object {
-        (-not $soAtualizar -or $_.Atualizacao) -and (-not $t -or $_.Nome -like "*$t*" -or $_.Editor -like "*$t*")
+        $app = $_
+        (-not $soAtualizar -or $app.Atualizacao) -and (-not $termos -or @($termos | Where-Object { $app.Nome -like "*$_*" -or $app.Editor -like "*$_*" }).Count)
     })
     Update-KBotoesApps
 }
@@ -99,6 +100,7 @@ function Show-KRastros {
     $u.BrdApps.Visibility = 'Collapsed'
     foreach ($b in 'BtnDesinstalar', 'BtnAppsAtualizar', 'BtnAppsRecarregar', 'BarSelApps') { $u[$b].Visibility = 'Collapsed' }
     $u.PnlRastrosPagina.Visibility = 'Visible'
+    Start-KEntrada $u.PnlRastrosPagina -Y 6 -Ms 160
 }
 
 # Procura rastros à força (programas cujo desinstalador falhou); junta com os já achados

@@ -104,10 +104,10 @@ function Invoke-KLimpezaComponentes {
 function Optimize-KVolumes {
     Write-KLog 'Otimização de volumes' Titulo
     $naBateria = Test-KNaBateria
-    Get-Volume | Where-Object { $_.DriveType -eq 'Fixed' -and $_.DriveLetter -and $_.FileSystem -eq 'NTFS' } |
+    Get-Volume | Where-Object { (ConvertTo-KTextoDisco Unidade $_.DriveType) -eq 'Fixed' -and $_.DriveLetter -and $_.FileSystem -eq 'NTFS' } |
         ForEach-Object {
             $letra = $_.DriveLetter
-            $tipo  = try { (Get-Partition -DriveLetter $letra | Get-Disk | ForEach-Object {
+            $tipo  = try { ConvertTo-KTextoDisco Midia (Get-Partition -DriveLetter $letra | Get-Disk | ForEach-Object {
                          Get-PhysicalDisk | Where-Object DeviceId -eq "$($_.Number)" }).MediaType } catch { $null }
             if ($naBateria -and $tipo -eq 'HDD') {
                 Write-KLog "${letra}: HDD na bateria, desfragmentação pulada (ligue na tomada)" Aviso

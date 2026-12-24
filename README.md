@@ -69,7 +69,7 @@ Logs e relatórios ficam em `C:\ProgramData\K-Bench\logs`.
 | `kbench.ps1` | Ponto de entrada (GUI sem parâmetros, CLI com parâmetros) |
 | `src\Core` | Log, admin, versão do Windows, execução de comandos nativos |
 | `src\Manutencao` | Limpeza, otimização, sistema de arquivos, DISM, SFC, reparos |
-| `src\Diagnostico` | Verificações de lentidão/saúde e relatório HTML |
+| `src\Diagnostico` | Verificações de lentidão/saúde, a solução de cada problema (`Solucoes.ps1`), programas da inicialização e relatório HTML |
 | `src\Tweaks` | Debloat e otimizações: motor (registro, serviço, tarefa, appx, script) com desfazer + catálogo por nível |
 | `src\Bateria` | Bateria e energia: consumo real, suspensão, GPU dedicada, plano de energia e correções com desfazer |
 | `src\Gui` + `gui\MainWindow.xaml` | Interface WPF: `Gui.ps1` monta a janela, `Paginas\` tem uma página por arquivo, `Tarefas.ps1` roda o trabalho num conjunto de runspaces aberto uma vez só |

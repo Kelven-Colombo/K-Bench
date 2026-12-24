@@ -224,11 +224,74 @@ Test-Passo 'Download com progresso' {
 
 Use-Grupo 'Diagnostico'
 $achados = $null
+Test-Passo 'Discos: código e texto do Windows dão no mesmo' {
+    $casos = @('Saude', 0, 'Healthy'), @('Saude', 'Healthy', 'Healthy'), @('Saude', 2, 'Unhealthy'), @('Midia', 3, 'HDD'), @('Midia', 'SSD', 'SSD'), @('Barramento', 17, 'NVMe'), @('Unidade', 3, 'Fixed'), @('Unidade', 'Fixed', 'Fixed')
+    foreach ($c in $casos) { $r = ConvertTo-KTextoDisco $c[0] $c[1]; if ($r -ne $c[2]) { throw "$($c[0]) $($c[1]): $r (esperado $($c[2]))" } }
+    "$($casos.Count) casos"
+}
 Test-Passo 'Diagnóstico completo' {
     $t = Measure-Command { $script:achados = Get-KDiagnostico 6>$null }
     $info = @($script:achados | Where-Object { $_.Detalhe -like 'Não foi possível*' })
     $info | ForEach-Object { Write-Host "       falhou: $($_.Item) - $($_.Detalhe)" -ForegroundColor Yellow }
     "$(@($script:achados).Count) achados em $([math]::Round($t.TotalSeconds))s"
+}
+Test-Passo 'Soluções: todo problema tem o que fazer' {
+    # Todo achado que o código pode dar como problema precisa ter Id, e todo Id precisa de solução
+    $fonte = Get-Content (Join-Path $raiz 'src\Diagnostico\Diagnostico.ps1') -Raw -Encoding UTF8
+    $ids = @([regex]::Matches($fonte, '-Id (\w+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+    $acoes = @()
+    foreach ($id in $ids) {
+        foreach ($st in 'Critico', 'Atencao') {
+            $a = New-KAchado 'X' $id $st 'd' 'r' -Id $id -Dados $(if ($id -eq 'Espaco') { 'C' } else { 'abc' })
+            $sol = @(Get-KSolucoes $a)
+            if (-not $sol) { throw "$id ($st) sem solução" }
+            $acoes += $sol
+        }
+        $ok = @(Get-KSolucoes (New-KAchado 'X' $id OK 'd' -Id $id))
+        if ($ok -and $id -notin 'SemSmart', 'AppsTravando') { throw "$id está bem e mesmo assim oferece $($ok.Acao -join ', ')" }
+    }
+    foreach ($a in $script:achados | Where-Object { $_.Status -in 'Critico', 'Atencao' }) { if (-not $a.Solucoes -or -not $a.Etapa) { throw "neste PC: $($a.Item) sem solução" } }
+    # Toda ação oferecida existe em quem executa
+    $motor = "$((Get-Command Invoke-KSolucao).Definition)"; $tela = "$((Get-Command Invoke-KSolucaoGui).Definition)"
+    foreach ($s in $acoes | Where-Object Tipo -ne 'Peca') {
+        if ($(if ($s.Tipo -eq 'Resolver') { $motor } else { $tela }) -notmatch "'$($s.Acao)'\s*\{") { throw "ninguém executa $($s.Acao)" }
+    }
+    if ((Get-KFiltroMarcas 'McAfee VirusScan', 'Norton Security', 'Norton 360') -ne 'McAfee | Norton') { throw 'filtro de marcas' }
+    if (-not @(Invoke-KVerificacao 'Tempo ligado')[0].Etapa) { throw 'conferir uma verificação só não funcionou' }
+    "$($ids.Count) tipos de problema, $(@($acoes.Acao | Select-Object -Unique).Count) ações"
+}
+Test-Passo 'Soluções: plano de energia e teste de memória (comandos de mentira)' {
+    $raizAntes = $KB.Raiz; $KB.Raiz = Join-Path $Saida "solucoes-$PID"; $eco = 'a1841308-3541-4fab-bc81-f71556f20b4a'
+    $script:planoFalso = $eco; $script:pediu = ''; $nativo = (Get-Command Invoke-KNativo).ScriptBlock
+    function script:powercfg.exe { if ($args[0] -eq '/setactive') { $script:planoFalso = $args[1] } else { "GUID: $($script:planoFalso)  (X)" } }
+    function script:Invoke-KNativo { $script:pediu = ($args | ForEach-Object { $_ }) -join ' '; [pscustomobject]@{ Codigo = 0 } }
+    try {
+        if ((Get-KDiagEnergia).Status -ne 'Atencao') { throw 'economia não virou aviso' }
+        if (-not (Invoke-KSolucao 'PlanoEquilibrado' 6>$null).Feito -or $script:planoFalso -ne (Get-KPlanoEquilibrado)) { throw 'não trocou' }
+        $volta = @(Get-KSolucoes (Get-KDiagEnergia)); if ("$($volta.Acao)" -ne 'PlanoAnterior') { throw "depois da troca ofereceu: $($volta.Acao)" }
+        if (-not (Invoke-KSolucao 'PlanoAnterior' 6>$null).Feito -or $script:planoFalso -ne $eco) { throw 'não voltou ao anterior' }
+        if (Get-KPlanoAnterior (Get-KPlanoEquilibrado)) { throw 'sobrou plano guardado' }
+        $m = Invoke-KSolucao 'TesteMemoria' 6>$null
+        if (-not $m.Feito -or $script:pediu -notmatch 'memdiag' -or $m.Solucoes.Acao -notcontains 'CancelarMemoria') { throw 'teste de memória' }
+        if (-not (Invoke-KSolucao 'CancelarMemoria' 6>$null).Feito -or $script:pediu -notmatch 'deletevalue') { throw 'cancelar o teste de memória' }
+    } finally { Remove-Item 'function:powercfg.exe'; Set-Item function:script:Invoke-KNativo $nativo; $KB.Raiz = $raizAntes }
+    'trocou, voltou, agendou e cancelou'
+}
+Test-Passo 'Inicialização: desligar e religar (chave de teste)' {
+    $b = "HKEY_CURRENT_USER\Software\K-Bench-Teste-$PID"; $pasta = Join-Path $Saida "inicio-$PID"
+    New-Item -ItemType Directory $pasta -Force | Out-Null; Set-Content (Join-Path $pasta 'Atalho.lnk') 'x'
+    try {
+        [Microsoft.Win32.Registry]::SetValue("$b\Run", 'Programa', 'C:\x\p.exe')
+        [Microsoft.Win32.Registry]::SetValue("$b\Run", 'Outro', 'C:\x\o.exe')
+        $f = @(@{ Run = "$b\Run"; Aprov = "$b\Aprov"; Todos = $false }, @{ Pasta = $pasta; Aprov = "$b\AprovPasta"; Todos = $true })
+        $ler = { @(Get-KItensInicializacao $f | Where-Object Ligado | ForEach-Object Nome | Sort-Object) -join ',' }
+        if ((& $ler) -ne 'Atalho,Outro,Programa') { throw "no início: $(& $ler)" }
+        foreach ($i in Get-KItensInicializacao $f | Where-Object Nome -in 'Programa', 'Atalho') { if (-not (Set-KItemInicializacao $i $false 6>$null)) { throw 'não gravou' } }
+        if ((& $ler) -ne 'Outro') { throw "desligados: $(& $ler)" }
+        foreach ($i in Get-KItensInicializacao $f) { Set-KItemInicializacao $i $true 6>$null | Out-Null }
+        if ((& $ler) -ne 'Atalho,Outro,Programa') { throw "religados: $(& $ler)" }
+    } finally { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("Software\K-Bench-Teste-$PID", $false); Remove-Item (Join-Path $pasta 'Atalho.lnk'), $pasta -ErrorAction SilentlyContinue }
+    'registro e pasta Inicializar'
 }
 Test-Passo 'Relatório HTML' { Export-KRelatorioHtml -Achados $achados -Caminho (Join-Path $Saida 'diagnostico.html') 6>$null }
 Use-Grupo 'Energia'
@@ -335,6 +398,74 @@ Test-Passo 'Lista desenhada em pedaços' {
     if ($feitos.Count -ne 60 -or ($feitos -join ',') -ne ((1..60) -join ',') -or $e.Fim -ne 1) { throw "$($feitos.Count) itens, fim $($e.Fim)x" }
     $janela.Close()
     "$primeiros na hora, o resto depois"
+}
+Test-Passo 'Áreas: cor em toda página, contraste e troca de tema' {
+    $lum = { param($h) $c = foreach ($i in 1, 3, 5) { $v = [Convert]::ToInt32($h.Substring($i, 2), 16) / 255; if ($v -le 0.04045) { $v / 12.92 } else { [Math]::Pow(($v + 0.055) / 1.055, 2.4) } }; 0.2126 * $c[0] + 0.7152 * $c[1] + 0.0722 * $c[2] }
+    if ((Get-KMistura '#1D5FD6' 1 '#FFFFFF') -ne '#1D5FD6' -or (Get-KMistura '#1D5FD6' 0 '#FFFFFF') -ne '#FFFFFF' -or (Get-KMistura '#000000' 0.5 '#FFFFFF') -ne '#636363') { throw 'mistura de cores errada' }
+    $janela = New-KJanela; $areas = Get-KAreas
+    foreach ($nav in $script:KPaginas.Keys) {
+        if (-not $areas.Contains($nav)) { throw "$nav sem cor" }
+        foreach ($c in $areas[$nav]) { $k = 1.05 / ((& $lum $c) + 0.05); if ($k -lt 4.5) { throw "$nav ${c}: contraste $([math]::Round($k, 2))" } }
+    }
+    foreach ($tema in 'Escuro', 'Claro', 'Escuro') {
+        $script:KUi.NavDiagnostico.IsChecked = $true; Set-KTema $janela $tema
+        foreach ($nav in $areas.Keys) {
+            $script:KUi[$nav].IsChecked = $true
+            $pg = $script:KUi[$script:KPaginas[$nav]]
+            $texto = $pg.FindResource('Texto').Color.ToString().Remove(1, 2); $cartao = $pg.FindResource('FundoCartao').Color.ToString().Remove(1, 2)
+            $a = & $lum $texto; $b = & $lum $cartao
+            $k = ([Math]::Max($a, $b) + 0.05) / ([Math]::Min($a, $b) + 0.05)
+            $topo = $pg.Children[0]
+            if ($topo.Background.Color -ne $janela.FindResource('TopoFundo').Color) { throw "$nav no tema ${tema}: cabeçalho colorido" }
+            if ($topo.BorderBrush.GradientStops[0].Color.ToString().Remove(1, 2) -ne $areas[$nav][0]) { throw "$nav no tema ${tema}: fio sem a cor da área" }
+            if ($k -lt 7) { throw "$nav no tema ${tema}: texto sobre o cartão com $([math]::Round($k, 1))" }
+        }
+    }
+    $script:KUi.NavPacotes.IsChecked = $true
+    if ($script:KUi.FundoArea.FindResource('Topo') -ne $script:KUi.PgPacotes.FindResource('Topo')) { throw 'o fundo não acompanhou a página' }
+    $janela.Close()
+    "$($areas.Count) áreas nos dois temas"
+}
+Test-Passo 'Diagnóstico na tela: botões, resolver e animações' {
+    $janela = New-KJanela; $u = $script:KUi
+    $esperar = {
+        param($ms, $ate)
+        $rel = [Diagnostics.Stopwatch]::StartNew()
+        while ($rel.ElapsedMilliseconds -lt $ms -and -not ($ate -and (& $ate))) {
+            $q = New-Object Windows.Threading.DispatcherFrame
+            [void][Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvoke('Background', [Windows.Threading.DispatcherOperationCallback]{ param($x) $x.Continue = $false; $null }, $q)
+            [Windows.Threading.Dispatcher]::PushFrame($q); Start-Sleep -Milliseconds 10
+        }
+    }
+    $janela.WindowStartupLocation = 'Manual'; $janela.Left = -5000; $janela.ShowInTaskbar = $false; $janela.ShowActivated = $false
+    $janela.Show()
+    function script:Test-KAnimar { $true }   # aqui roda sempre, mesmo com a animação do Windows desligada
+    try {
+        $script:KAchados = @(Add-KSolucoes @((New-KAchado 'Programas' 'Brinde' Atencao 'McAfee' 'r' -Id Bloatware -Dados 'McAfee | Norton'), (New-KAchado 'D' 'RAM' Critico '4 GB' 'r' -Id Memoria)) 'Bloatware')
+        Show-KAchados -Cascata; & $esperar 600
+        $botoes = New-Object System.Collections.Generic.List[object]
+        $fila = New-Object System.Collections.Generic.Queue[object]; $fila.Enqueue($u.DgAchados)
+        while ($fila.Count) { $n = $fila.Dequeue(); if ($n -is [Windows.Controls.Button] -and $n.IsVisible -and $n.DataContext.Acao) { $botoes.Add($n) }; for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($n); $i++) { $fila.Enqueue([Windows.Media.VisualTreeHelper]::GetChild($n, $i)) } }
+        if ($botoes.Count -ne 2) { throw "$($botoes.Count) botões (esperado 2: um do brinde, um da memória; trocar peça é texto)" }
+        $bt = $botoes | Where-Object { $_.DataContext.Acao -eq 'Programas' }
+        $script:KApps = @([pscustomobject]@{ Nome = 'Norton 360'; Editor = 'x' }); $script:KAppsLista = @([pscustomobject]@{ Nome = 'Norton 360'; Editor = 'x'; Atualizacao = $null }, [pscustomobject]@{ Nome = 'Outro'; Editor = 'y'; Atualizacao = $null })
+        $bt.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        if (-not $u.NavProgramas.IsChecked -or @($u.DgApps.ItemsSource).Count -ne 1) { throw 'não abriu Programas filtrado' }
+        if (-not $script:KReconferir.ContainsKey('Bloatware')) { throw 'não marcou pra conferir na volta' }
+        & $esperar 60; if ($u.PgProgramas.Children[1].Opacity -ge 1) { throw 'a tela não entrou animada' }
+        & $esperar 400; if ($u.PgProgramas.Children[1].Opacity -ne 1) { throw 'a tela não terminou de entrar' }
+        $u.NavDiagnostico.IsChecked = $true
+        Update-KAchados @('Bloatware') @(Add-KSolucoes @((New-KAchado 'Programas' 'Brinde' OK 'Nenhum' -Id Bloatware)) 'Bloatware') 6>$null
+        & $esperar 1500 { @($u.DgAchados.ItemsSource).Count -eq 1 }
+        if ("$($u.TxtNumCrit.Text)$($u.TxtNumAten.Text)$($u.TxtNumOk.Text)" -ne '001' -or $script:KReconferir.Count) { throw 'resolvido não saiu da lista' }
+        & $esperar 60
+        $l = @(Get-KLinhasAchados $script:KAchados)[0]; if ($l.Opacity -ne 1) { throw 'a linha reaproveitada ficou apagada' }
+        Show-KInicio
+        if ($u.PnlInicio.Visibility -ne 'Visible' -or @($script:KInterruptoresInicio).Count -ne @(Get-KItensInicializacao).Count) { throw 'lista da inicialização' }
+        Save-KInicio
+        if ($u.PnlAchados.Visibility -ne 'Visible') { throw 'não voltou da inicialização' }
+    } finally { $janela.Close(); . (Join-Path $raiz 'src\Gui\Animacoes.ps1'); Stop-KTarefas; $script:KPool = $null; $script:KApps = $null; $script:KAppsLista = $null; $script:KAchados = $null }
+    'filtrou, conferiu na volta e atualizou os contadores'
 }
 Test-Passo 'Janela com as listas: busca de ajustes e de pacotes' {
     $janela = New-KJanela

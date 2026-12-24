@@ -8,11 +8,14 @@ function New-KAchado {
     param(
         [string]$Categoria, [string]$Item,
         [ValidateSet('OK','Info','Atencao','Critico')][string]$Status = 'Info',
-        [string]$Detalhe = '', [string]$Recomendacao = ''
+        [string]$Detalhe = '', [string]$Recomendacao = '',
+        [string]$Id = '',   # liga o achado às soluções (Solucoes.ps1)
+        $Dados              # o que a solução precisa saber (letra do disco, nomes pra filtrar)
     )
     [pscustomobject]@{
         Status = $Status; Categoria = $Categoria; Item = $Item
         Detalhe = $Detalhe; Recomendacao = $Recomendacao
+        Id = $Id; Dados = $Dados; Etapa = ''; Solucoes = @()
     }
 }
 
@@ -25,6 +28,10 @@ function Get-KBloatPadroes { @(
     'Wave Browser', 'OneLaunch', 'Web ?Companion', 'Shift Browser', 'Baidu', '360 Total', 'Opera GX',
     'PC App Store', 'WebDiscover', 'Yandex', 'Ask Toolbar'
 ) }
+
+# "McAfee VirusScan", "Norton Security" → "McAfee | Norton" (filtro da página Programas: o nome do
+# antivírus na Segurança do Windows quase nunca é igual ao do programa instalado)
+function Get-KFiltroMarcas([string[]]$Nomes) { (@($Nomes | ForEach-Object { ($_.Trim() -split '\s+')[0] }) | Select-Object -Unique) -join ' | ' }
 
 function Get-KProgramasInstalados {
     $chaves = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -47,7 +54,7 @@ function Get-KDiagSistema {
         New-KAchado 'Sistema' 'Windows' OK "$($win.Nome) $($win.Versao) $($win.Edicao) (build $($win.Build).$($win.UBR))"
     } else {
         New-KAchado 'Sistema' 'Windows' Atencao "$($win.Nome) $($win.Versao) (build $($win.Build))" `
-            'Windows 10 está sem suporte desde out/2025. Atualizar pro 11 se o hardware permitir.'
+            'Windows 10 está sem suporte desde out/2025. Atualizar pro 11 se o hardware permitir.' -Id WindowsVersao
     }
 }
 
@@ -62,11 +69,11 @@ function Get-KDiagMemoria {
         'Critico' { 'Pouca RAM pro Windows 11. Upgrade pra 8 GB (ideal 16 GB) é o que mais vai ajudar.' }
         'Atencao' { '8 GB é o mínimo confortável. Com navegador + Office, 16 GB faz diferença.' }
     }
-    New-KAchado 'Desempenho' 'Memória RAM' $status "$totGB GB instalados | $usoPc% em uso agora" $rec
+    New-KAchado 'Desempenho' 'Memória RAM' $status "$totGB GB instalados | $usoPc% em uso agora" $rec -Id Memoria
 
     if ($commit -ge 85) {
         New-KAchado 'Desempenho' 'Pressão de memória' Atencao "$commit% da memória comprometida (RAM + paginação)" `
-            'O PC está usando o disco como memória. Feche programas na inicialização ou aumente a RAM.'
+            'O PC está usando o disco como memória. Feche programas na inicialização ou aumente a RAM.' -Id PressaoMemoria
     }
 }
 
@@ -74,26 +81,26 @@ function Get-KDiagDiscoSistema {
     $letra = $env:SystemDrive.TrimEnd(':')
     $num   = (Get-Partition -DriveLetter $letra | Get-Disk).Number
     $pd    = Get-PhysicalDisk | Where-Object DeviceId -eq "$num" | Select-Object -First 1
-    $tipo  = if ($pd.MediaType -eq 'HDD') { 'HDD' }
-             elseif ($pd.MediaType -eq 'SSD' -or $pd.BusType -eq 'NVMe') { 'SSD' }
-             else { "$($pd.MediaType)" }
-    $desc  = "$($pd.FriendlyName) | $tipo | $($pd.BusType) | $([math]::Round($pd.Size / 1GB)) GB"
+    $midia = ConvertTo-KTextoDisco Midia $pd.MediaType
+    $barra = ConvertTo-KTextoDisco Barramento $pd.BusType
+    $tipo  = if ($midia -ne 'HDD' -and $barra -eq 'NVMe') { 'SSD' } else { $midia }
+    $desc  = "$($pd.FriendlyName) | $tipo | $barra | $([math]::Round($pd.Size / 1GB)) GB"
     if ($tipo -eq 'HDD') {
         New-KAchado 'Desempenho' 'Disco do sistema' Critico $desc `
-            'Windows em HD mecânico é a causa nº 1 de lentidão. Trocar por SSD resolve mais que qualquer limpeza.'
+            'Windows em HD mecânico é a causa nº 1 de lentidão. Trocar por SSD resolve mais que qualquer limpeza.' -Id DiscoSistema
     } else {
         New-KAchado 'Desempenho' 'Disco do sistema' OK $desc
     }
 }
 
 function Get-KDiagEspaco {
-    Get-Volume | Where-Object { $_.DriveType -eq 'Fixed' -and $_.DriveLetter -and $_.Size -gt 0 } |
+    Get-Volume | Where-Object { (ConvertTo-KTextoDisco Unidade $_.DriveType) -eq 'Fixed' -and $_.DriveLetter -and $_.Size -gt 0 } |
         Sort-Object DriveLetter | ForEach-Object {
             $livre = [math]::Round($_.SizeRemaining / 1GB, 1)
             $pct   = [math]::Round($_.SizeRemaining / $_.Size * 100)
             $st    = if ($pct -lt 10 -or $livre -lt 10) { 'Critico' } elseif ($pct -lt 15) { 'Atencao' } else { 'OK' }
-            $rec   = if ($st -ne 'OK') { 'Pouco espaço deixa o Windows lento e quebra atualizações. Rode a manutenção e revise Downloads/arquivos grandes.' }
-            New-KAchado 'Armazenamento' "Espaço em $($_.DriveLetter):" $st "$livre GB livres de $([math]::Round($_.Size / 1GB, 1)) GB ($pct%)" $rec
+            $rec   = if ($st -ne 'OK') { 'Pouco espaço deixa o Windows lento e quebra atualizações. Faça a limpeza e revise Downloads e arquivos grandes.' }
+            New-KAchado 'Armazenamento' "Espaço em $($_.DriveLetter):" $st "$livre GB livres de $([math]::Round($_.Size / 1GB, 1)) GB ($pct%)" $rec -Id Espaco -Dados "$($_.DriveLetter)"
         }
 }
 
@@ -104,7 +111,7 @@ function Get-KDiagUptime {
     $det   = "Ligado há $dias dia(s) (desde $($boot.ToString('dd/MM HH:mm')))$(if ($fast) { ' | Inicialização Rápida ATIVA' })"
     if ($dias -gt 7) {
         $rec = 'Reinicie (Reiniciar, não Desligar).' + $(if ($fast) { ' Com Inicialização Rápida, "Desligar" não zera o sistema; considere desativá-la.' })
-        New-KAchado 'Desempenho' 'Tempo ligado' Atencao $det $rec
+        New-KAchado 'Desempenho' 'Tempo ligado' Atencao $det $rec -Id TempoLigado -Dados $fast
     } else {
         New-KAchado 'Desempenho' 'Tempo ligado' OK $det
     }
@@ -117,43 +124,22 @@ function Get-KDiagEnergia {
     $notebook = [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
     if ($guid -eq 'a1841308-3541-4fab-bc81-f71556f20b4a') {
         New-KAchado 'Desempenho' 'Plano de energia' Atencao "Economia de energia ($nome)" `
-            'O processador fica limitado. Use Equilibrado (ou Alto desempenho em desktop).'
+            'O processador fica limitado. Use Equilibrado (ou Alto desempenho em desktop).' -Id PlanoEnergia
     } else {
-        New-KAchado 'Desempenho' 'Plano de energia' OK "$nome$(if ($notebook) { ' | notebook' })"
+        $anterior = Get-KPlanoAnterior $guid
+        New-KAchado 'Desempenho' 'Plano de energia' OK "$nome$(if ($notebook) { ' | notebook' })$(if ($anterior) { ' | trocado pelo K-Bench' })" -Id PlanoEnergia -Dados $anterior
     }
 }
 
 function Get-KDiagInicializacao {
-    $itens = New-Object System.Collections.Generic.List[string]
-    # Registro: Run (HKLM, WOW64, HKCU) respeitando o que foi desativado no Gerenciador de Tarefas
-    $fontes = @(
-        @{ Run = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run';             Aprov = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' }
-        @{ Run = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Aprov = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' }
-        @{ Run = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run';             Aprov = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' }
-    )
-    foreach ($f in $fontes) {
-        $run = Get-ItemProperty $f.Run -ErrorAction SilentlyContinue
-        if (-not $run) { continue }
-        $aprov = Get-ItemProperty $f.Aprov -ErrorAction SilentlyContinue
-        foreach ($p in $run.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }) {
-            $bin = if ($aprov) { $aprov.($p.Name) }
-            if ($bin -is [byte[]] -and ($bin[0] % 2) -eq 1) { continue }   # ímpar = desativado
-            if ($p.Name -in 'SecurityHealth') { continue }                  # componente do próprio Windows
-            $itens.Add($p.Name)
-        }
-    }
-    # Pastas Inicializar (comum + usuário atual)
-    foreach ($pasta in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup",
-                       "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup") {
-        Get-ChildItem $pasta -File -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini' |
-            ForEach-Object { $itens.Add($_.BaseName) }
-    }
+    $todos = @(Get-KItensInicializacao)   # registro e pastas; o desligado no Gerenciador de Tarefas não conta
+    $itens = @($todos | Where-Object Ligado | ForEach-Object Nome)
     $n = $itens.Count
     $st = if ($n -gt 12) { 'Critico' } elseif ($n -gt 7) { 'Atencao' } else { 'OK' }
-    $rec = if ($st -ne 'OK') { 'Muitos programas abrindo junto com o Windows. Desative os desnecessários (Gerenciador de Tarefas > Aplicativos de inicialização).' }
+    $rec = if ($st -ne 'OK') { 'Muitos programas abrindo junto com o Windows. Desative os desnecessários.' }
     $lista = ($itens | Select-Object -First 12) -join ', '
     if ($n -gt 12) { $lista += " e mais $($n - 12)" }
-    New-KAchado 'Inicialização' 'Programas na inicialização' $st "$n ativo(s): $lista" $rec
+    New-KAchado 'Inicialização' 'Programas na inicialização' $st "$n ativo(s)$(if ($n) { ": $lista" })" $rec -Id Inicializacao -Dados $todos.Count
 
     # Tarefas agendadas de terceiros que rodam no logon/boot
     $tarefas = Get-KTarefasTerceiros | Where-Object { $_.Estado -ne 'Disabled' -and ($_.Gatilhos | Where-Object { $_ -in 8, 9 }) }
@@ -174,12 +160,12 @@ function Get-KDiagSeguranca {
     $terceiros = @($avs | Where-Object { $_.displayName -notmatch 'Windows Defender|Microsoft Defender' })
     if ($terceiros.Count -gt 1) {
         New-KAchado 'Segurança' 'Antivírus' Critico "Mais de um antivírus: $($terceiros.displayName -join ', ')" `
-            'Dois antivírus brigam entre si e deixam tudo lento. Mantenha só um (o Defender já é suficiente).'
+            'Dois antivírus brigam entre si e deixam tudo lento. Mantenha só um (o Defender já é suficiente).' -Id Antivirus -Dados (Get-KFiltroMarcas $terceiros.displayName)
     } elseif ($terceiros.Count -eq 1) {
         $nome = $terceiros[0].displayName
         $st   = if ($nome -match 'McAfee|Norton|Avast|AVG|Segurazo|Total ?AV') { 'Atencao' } else { 'Info' }
         $rec  = if ($st -eq 'Atencao') { 'Geralmente vem de fábrica em versão de teste e pesa bastante. Se o cliente não paga, desinstale e deixe o Defender.' }
-        New-KAchado 'Segurança' 'Antivírus' $st "$nome (terceiro)" $rec
+        New-KAchado 'Segurança' 'Antivírus' $st "$nome (terceiro)" $rec -Id Antivirus -Dados (Get-KFiltroMarcas $nome)
     }
 
     try {
@@ -187,9 +173,9 @@ function Get-KDiagSeguranca {
         if ($mp.AMRunningMode -eq 'Normal') {
             $idade = $mp.AntivirusSignatureAge
             if (-not $mp.RealTimeProtectionEnabled) {
-                New-KAchado 'Segurança' 'Microsoft Defender' Critico 'Proteção em tempo real DESATIVADA' 'Reative a proteção em tempo real.'
+                New-KAchado 'Segurança' 'Microsoft Defender' Critico 'Proteção em tempo real DESATIVADA' 'Reative a proteção em tempo real.' -Id DefenderDesligado
             } elseif ($idade -gt 7) {
-                New-KAchado 'Segurança' 'Microsoft Defender' Atencao "Assinaturas com $idade dias" 'Atualize o Windows/Defender.'
+                New-KAchado 'Segurança' 'Microsoft Defender' Atencao "Assinaturas com $idade dias" 'Atualize as assinaturas.' -Id DefenderVelho
             } else {
                 New-KAchado 'Segurança' 'Microsoft Defender' OK "Ativo, assinaturas de $idade dia(s)"
             }
@@ -202,7 +188,8 @@ function Get-KDiagBloatware {
     $achados = @(Get-KProgramasInstalados | Where-Object { $_.DisplayName -match $regex })
     if ($achados) {
         New-KAchado 'Programas' 'Bloatware / otimizadores' Atencao ($achados.DisplayName -join ', ') `
-            'Programas de teste, "otimizadores" e atualizadores de driver de terceiros pesam e às vezes causam problemas. Avalie desinstalar.'
+            'Programas de teste, "otimizadores" e atualizadores de driver de terceiros pesam e às vezes causam problemas. Avalie desinstalar.' `
+            -Id Bloatware -Dados ((@($achados | ForEach-Object { if ($_.DisplayName -match $regex) { $Matches[1].Trim() } }) | Select-Object -Unique) -join ' | ')
     } else {
         New-KAchado 'Programas' 'Bloatware / otimizadores' OK 'Nenhum conhecido encontrado'
     }
@@ -225,11 +212,12 @@ function Get-KDiagSmart {
     if (-not $smartctl) {
         # Sem smartctl: o que o Windows sabe
         Get-PhysicalDisk | ForEach-Object {
-            $st = if ($_.HealthStatus -eq 'Healthy') { 'OK' } else { 'Critico' }
-            New-KAchado 'Saúde dos discos' $_.FriendlyName $st "Status do Windows: $($_.HealthStatus)"
+            $saude = ConvertTo-KTextoDisco Saude $_.HealthStatus
+            $st = if ($saude -eq 'Healthy') { 'OK' } else { 'Critico' }
+            New-KAchado 'Saúde dos discos' $_.FriendlyName $st "Status do Windows: $saude" $(if ($st -ne 'OK') { 'O Windows vê defeito neste disco. Copie os arquivos importantes antes de qualquer coisa.' }) -Id Disco
         }
         New-KAchado 'Saúde dos discos' 'SMART detalhado' Info 'smartctl não instalado' `
-            'Para veredito real (setores realocados, desgaste do SSD): winget install smartmontools.smartmontools'
+            'Para veredito real (setores realocados, desgaste do SSD), instale o leitor SMART (smartmontools).' -Id SemSmart
         return
     }
 
@@ -275,7 +263,7 @@ function Get-KDiagSmart {
             'Atencao' { 'Disco dando sinais de desgaste. Garanta backup e acompanhe.' }
         }
         $det = (@($probs) + $info) -join ' | '
-        New-KAchado 'Saúde dos discos' $nome $nivel $det $rec
+        New-KAchado 'Saúde dos discos' $nome $nivel $det $rec -Id Disco
     }
 }
 
@@ -290,27 +278,27 @@ function Get-KDiagEventos {
 
     $kp = & $contar @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 41; StartTime = $desde }
     if ($kp) { New-KAchado 'Estabilidade' 'Desligamentos inesperados' Atencao "$kp em $Dias dias (Kernel-Power 41)" `
-                   'Travamento, queda de energia ou fonte/bateria fraca. Se for frequente, verifique fonte, temperatura e memória.' }
+                   'Travamento, queda de energia ou fonte/bateria fraca. Se for frequente, verifique fonte, temperatura e memória.' -Id Desligamentos }
 
     $bsod = & $contar @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WER-SystemErrorReporting'; Id = 1001; StartTime = $desde }
     $dumps = @(Get-ChildItem "$env:SystemRoot\Minidump" -Filter *.dmp -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt $desde).Count
     $telas = [math]::Max($bsod, $dumps)
     if ($telas) { New-KAchado 'Estabilidade' 'Telas azuis' Critico "$telas em $Dias dias (dumps em $env:SystemRoot\Minidump)" `
-                      'Analise os dumps (WinDbg/BlueScreenView). Causas comuns: driver, memória, disco. Agende o teste de memória.' }
+                      'Analise os dumps (WinDbg/BlueScreenView). Causas comuns: driver, memória, disco. Agende o teste de memória.' -Id TelasAzuis }
     else { New-KAchado 'Estabilidade' 'Telas azuis' OK "Nenhuma em $Dias dias" }
 
     $whea = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WHEA-Logger'; StartTime = $desde } -ErrorAction SilentlyContinue)
     $wheaErr = @($whea | Where-Object Level -le 2).Count
     if ($wheaErr) { New-KAchado 'Hardware' 'Erros de hardware (WHEA)' Critico "$wheaErr erro(s) em $Dias dias" `
-                        'Erro reportado pelo próprio hardware (CPU, memória, PCIe). Verifique temperatura, overclock/XMP e memória.' }
-    elseif ($whea.Count) { New-KAchado 'Hardware' 'Erros de hardware (WHEA)' Atencao "$($whea.Count) aviso(s) corrigido(s) em $Dias dias" }
+                        'Erro reportado pelo próprio hardware (CPU, memória, PCIe). Verifique temperatura, overclock/XMP e memória.' -Id Whea }
+    elseif ($whea.Count) { New-KAchado 'Hardware' 'Erros de hardware (WHEA)' Atencao "$($whea.Count) aviso(s) corrigido(s) em $Dias dias" 'O PC corrigiu sozinho. Se o número crescer, verifique temperatura, overclock/XMP e memória.' -Id Whea }
 
     $disco = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7, 51, 153; StartTime = $desde } -ErrorAction SilentlyContinue |
                Where-Object ProviderName -match 'disk|stor|nvme|iaStor|amd_sata')
     $badBlock = @($disco | Where-Object Id -eq 7).Count
-    if ($badBlock) { New-KAchado 'Hardware' 'Erros de disco' Critico "$badBlock bloco(s) defeituoso(s) registrado(s) (evento 7)" 'Faça backup e verifique o SMART.' }
+    if ($badBlock) { New-KAchado 'Hardware' 'Erros de disco' Critico "$badBlock bloco(s) defeituoso(s) registrado(s) (evento 7)" 'Faça backup e verifique o SMART.' -Id ErrosDisco }
     elseif ($disco.Count) { New-KAchado 'Hardware' 'Erros de disco' Atencao "$($disco.Count) erro(s)/nova(s) tentativa(s) de E/S (eventos 51/153)" `
-                                'Pode ser cabo/porta SATA, disco ou driver de armazenamento.' }
+                                'Pode ser cabo/porta SATA, disco ou driver de armazenamento.' -Id ErrosDisco }
 }
 
 function Get-KDiagConfiabilidade {
@@ -320,7 +308,7 @@ function Get-KDiagConfiabilidade {
     if ($idx) {
         $v  = [math]::Round($idx.SystemStabilityIndex, 1)
         $st = if ($v -lt 3) { 'Critico' } elseif ($v -lt 6) { 'Atencao' } else { 'OK' }
-        New-KAchado 'Estabilidade' 'Índice de estabilidade' $st "$v de 10 (Monitor de Confiabilidade)"
+        New-KAchado 'Estabilidade' 'Índice de estabilidade' $st "$v de 10 (Monitor de Confiabilidade)" $(if ($st -ne 'OK') { 'Veja o que falhou em cada dia. Se for o próprio Windows, repare os arquivos dele.' }) -Id Estabilidade
     }
     # Travamentos pelo log de eventos (o mesmo que o Monitor de Confiabilidade mostra; Win32_ReliabilityRecords levava ~10 s)
     $falhas = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; Id = 1000; StartTime = (Get-Date).AddDays(-$Dias) } -ErrorAction SilentlyContinue |
@@ -328,7 +316,7 @@ function Get-KDiagConfiabilidade {
     if ($falhas) {
         $tot = ($falhas | Measure-Object Count -Sum).Sum
         $st  = if ($tot -gt 20) { 'Atencao' } else { 'Info' }
-        New-KAchado 'Estabilidade' 'Apps que mais travam' $st (($falhas | ForEach-Object { "$($_.Name) ($($_.Count)x)" }) -join ', ')
+        New-KAchado 'Estabilidade' 'Apps que mais travam' $st (($falhas | ForEach-Object { "$($_.Name) ($($_.Count)x)" }) -join ', ') 'Versão nova costuma resolver. Se não, reinstale o programa.' -Id AppsTravando
     }
 }
 
@@ -344,7 +332,7 @@ function Get-KDiagDrivers {
             "$nome [$(if ($codigos[[int]$cod]) { $codigos[[int]$cod] } else { "código $cod" })]"
         }
         New-KAchado 'Drivers' 'Dispositivos com problema' Atencao ($lista -join ' | ') `
-            'Instale/atualize os drivers (Windows Update opcionais ou site do fabricante).'
+            'Instale/atualize os drivers (Windows Update opcionais ou site do fabricante).' -Id Dispositivos
     } else {
         New-KAchado 'Drivers' 'Dispositivos com problema' OK 'Todos os dispositivos funcionando'
     }
@@ -357,8 +345,8 @@ function Get-KDiagBateria {
     if ($full -and $design) {
         $saude = [math]::Round($full / $design * 100, 1)
         $st    = if ($saude -lt 60) { 'Critico' } elseif ($saude -lt 80) { 'Atencao' } else { 'OK' }
-        $rec   = if ($st -eq 'Critico') { 'Bateria bem gasta. Considere a troca.' }
-        New-KAchado 'Hardware' 'Bateria' $st "Capacidade: $full de $design mWh de fábrica ($saude%)" $rec
+        $rec   = switch ($st) { 'Critico' { 'Bateria bem gasta. Considere a troca.' } 'Atencao' { 'Gasta, mas ainda serve. Reduzir o consumo compensa parte da perda.' } }
+        New-KAchado 'Hardware' 'Bateria' $st "Capacidade: $full de $design mWh de fábrica ($saude%)" $rec -Id Bateria
     } else {
         New-KAchado 'Hardware' 'Bateria' Info 'Capacidade não disponível (rode como administrador)'
     }
@@ -366,14 +354,13 @@ function Get-KDiagBateria {
 
 function Get-KDiagPendencias {
     if (Test-KReinicioPendente) {
-        New-KAchado 'Sistema' 'Reinicialização pendente' Atencao 'Há atualizações/reparos esperando reinício' 'Reinicie o PC.'
+        New-KAchado 'Sistema' 'Reinicialização pendente' Atencao 'Há atualizações/reparos esperando reinício' 'Reinicie o PC.' -Id Reinicio
     }
 }
 
 # ── Orquestrador ───────────────────────────────────────────────
-function Get-KDiagnostico {
-    Write-KLog 'Diagnóstico' Titulo
-    $etapas = [ordered]@{
+function Get-KVerificacoes {
+    [ordered]@{
         'Sistema'           = { Get-KDiagSistema }
         'Memória'           = { Get-KDiagMemoria }
         'Disco do sistema'  = { Get-KDiagDiscoSistema }
@@ -390,12 +377,23 @@ function Get-KDiagnostico {
         'Bateria'           = { Get-KDiagBateria }
         'Pendências'        = { Get-KDiagPendencias }
     }
+}
+
+# Uma verificação só, pra conferir depois de resolver alguma coisa
+function Invoke-KVerificacao([Parameter(Mandatory)][string]$Etapa) {
+    $v = (Get-KVerificacoes)[$Etapa]
+    if ($v) { Add-KSolucoes @(& $v) $Etapa }
+}
+
+function Get-KDiagnostico {
+    Write-KLog 'Diagnóstico' Titulo
+    $etapas = Get-KVerificacoes
     $achados = New-Object System.Collections.Generic.List[object]
     Start-KEtapas $etapas.Count 'Diagnóstico'
     # Só leitura e uma não depende da outra: rodam juntas (a mais demorada dita o tempo, não a soma)
     $feitas = Invoke-KParalelo $etapas
     foreach ($nome in $feitas.Keys) {
-        foreach ($a in $feitas[$nome].Saida) { if ($a) { $achados.Add($a) } }
+        foreach ($a in Add-KSolucoes @($feitas[$nome].Saida) $nome) { $achados.Add($a) }
         if ($feitas[$nome].Erro) { $achados.Add((New-KAchado 'Diagnóstico' $nome Info "Não foi possível verificar: $($feitas[$nome].Erro)")) }
     }
     Stop-KEtapas

@@ -54,7 +54,7 @@
     <!-- Tipografia -->
     <Style x:Key="TituloPagina" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource Texto}"/>
-      <Setter Property="FontSize" Value="28"/>
+      <Setter Property="FontSize" Value="24"/>
       <Setter Property="FontWeight" Value="Bold"/>
     </Style>
     <Style x:Key="SubPagina" TargetType="TextBlock">
@@ -75,6 +75,14 @@
       <Setter Property="BorderThickness" Value="1"/>
     </Style>
 
+    <!-- Topo da pagina: liso, com a cor da area so no fio de baixo -->
+    <Style x:Key="TopoArea" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource TopoFundo}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Fio}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,2"/>
+      <Setter Property="Padding" Value="32,18,32,16"/>
+    </Style>
+
     <!-- Foco do teclado -->
     <Style x:Key="FocoTeclado">
       <Setter Property="Control.Template">
@@ -90,7 +98,7 @@
     <!-- Principal: um por tela. A sombra fica num Border separado pra não borrar o texto -->
     <Style TargetType="Button">
       <Setter Property="Background" Value="{DynamicResource Principal}"/>
-      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Foreground" Value="{DynamicResource PrincipalTexto}"/>
       <Setter Property="BorderBrush" Value="#2EFFFFFF"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="16,8"/>
@@ -101,8 +109,9 @@
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid x:Name="raiz" RenderTransformOrigin="0.5,0.5">
+              <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
               <Border x:Name="brilho" Background="{DynamicResource Sombra}" CornerRadius="14" Margin="4">
-                <Border.Effect><DropShadowEffect Color="#3668D6" BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.65"/></Border.Effect>
+                <Border.Effect><DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.35"/></Border.Effect>
               </Border>
               <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                       BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14"/>
@@ -110,9 +119,13 @@
               <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="luz" Property="Opacity" Value="0.1"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="luz" Storyboard.TargetProperty="Opacity" To="0.1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="luz" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="raiz" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value></Setter>
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="raiz" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.97" Duration="0:0:0.12"/><DoubleAnimation Storyboard.TargetName="raiz" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.97" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="raiz" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.12"/><DoubleAnimation Storyboard.TargetName="raiz" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="raiz" Property="Opacity" Value="0.5"/>
@@ -136,14 +149,22 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
+            <Grid x:Name="b" RenderTransformOrigin="0.5,0.5">
+              <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
+              <Border Background="{TemplateBinding Background}" CornerRadius="14"/>
+              <Border x:Name="luz" Background="{DynamicResource Hover}" Opacity="0" CornerRadius="14"/>
+              <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+            </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="luz" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="luz" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="b" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value></Setter>
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="b" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.97" Duration="0:0:0.12"/><DoubleAnimation Storyboard.TargetName="b" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.97" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="b" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.12"/><DoubleAnimation Storyboard.TargetName="b" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.5"/></Trigger>
             </ControlTemplate.Triggers>
@@ -219,7 +240,7 @@
           <ControlTemplate TargetType="RadioButton">
             <Border x:Name="bd" CornerRadius="14" Padding="10,8" Margin="0,1" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
               <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="ic" Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icones}" FontSize="16.5"
+                <TextBlock x:Name="ic" Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icones}" FontSize="16.5" Foreground="{DynamicResource ItemIcone}"
                            VerticalAlignment="Center" Width="26"/>
                 <ContentPresenter VerticalAlignment="Center"/>
               </StackPanel>
@@ -230,9 +251,8 @@
                 <Setter Property="Foreground" Value="{DynamicResource LadoForte}"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="{DynamicResource LadoAtivo}"/>
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LadoContorno}"/>
-                <Setter TargetName="ic" Property="Foreground" Value="{DynamicResource LadoIcone}"/>
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource ItemArea}"/>
+                <Setter TargetName="ic" Property="Foreground" Value="{DynamicResource LadoForte}"/>
                 <Setter Property="Foreground" Value="{DynamicResource LadoForte}"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -286,7 +306,7 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
-              <Trigger Property="IsChecked" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource SegAtivo}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource Topo}"/><Setter Property="Foreground" Value="White"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -458,13 +478,13 @@
     </Style>
 
     <Style TargetType="ToolTip">
-      <Setter Property="Foreground" Value="{DynamicResource Texto}"/>
+      <Setter Property="Foreground" Value="{DynamicResource DicaTexto}"/>
       <Setter Property="MaxWidth" Value="420"/>
       <Setter Property="HasDropShadow" Value="False"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ToolTip">
-            <Border Background="{DynamicResource Elevado}" BorderBrush="{DynamicResource Borda}" BorderThickness="1" CornerRadius="10" Padding="10,6">
+            <Border Background="{DynamicResource DicaFundo}" BorderBrush="{DynamicResource Borda}" BorderThickness="1" CornerRadius="10" Padding="10,6">
               <ContentPresenter>
                 <ContentPresenter.Resources>
                   <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
@@ -572,6 +592,25 @@
       <StackPanel>
         <TextBlock Text="{Binding Detalhe}" TextWrapping="Wrap"/>
         <TextBlock x:Name="rec" Text="{Binding Recomendacao}" TextWrapping="Wrap" Foreground="{DynamicResource Texto2}" FontSize="13" Margin="0,4,0,0"/>
+        <!-- O que fazer: botões, ou só texto quando a solução é trocar a peça -->
+        <ItemsControl ItemsSource="{Binding Solucoes}" Focusable="False">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid Margin="0,8,8,0">
+                <Button x:Name="bt" Content="{Binding Texto}" Style="{StaticResource BtnMini}" Margin="0" ToolTip="{Binding Dica}"/>
+                <TextBlock x:Name="peca" Text="{Binding Texto}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
+              </Grid>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Dica}" Value=""><Setter TargetName="bt" Property="ToolTip" Value="{x:Null}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Tipo}" Value="Peca">
+                  <Setter TargetName="bt" Property="Visibility" Value="Collapsed"/>
+                  <Setter TargetName="peca" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+              </DataTemplate.Triggers>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
       <DataTemplate.Triggers>
         <DataTrigger Binding="{Binding Recomendacao}" Value=""><Setter TargetName="rec" Property="Visibility" Value="Collapsed"/></DataTrigger>
@@ -611,25 +650,27 @@
           </Button>
           <TextBlock Name="TxtVersao" Foreground="{DynamicResource LadoTexto}" FontSize="12" Margin="10,8,0,0"/>
         </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Text="Ferramentas" Style="{StaticResource Secao}" Foreground="{DynamicResource LadoTexto}" Margin="10,0,0,6"/>
           <RadioButton Name="NavDiagnostico" Style="{StaticResource Nav}" Tag="&#xE9D9;" Content="Diagnóstico" IsChecked="True"/>
           <RadioButton Name="NavManutencao" Style="{StaticResource Nav}" Tag="&#xE90F;" Content="Manutenção"/>
           <RadioButton Name="NavLimpeza" Style="{StaticResource Nav}" Tag="&#xEA99;" Content="Limpeza"/>
-          <RadioButton Name="NavReparos" Style="{StaticResource Nav}" Tag="&#xE15E;" Content="Reparos"/>
+          <RadioButton Name="NavReparos" Style="{StaticResource Nav}" Tag="&#xE95E;" Content="Reparos"/>
           <RadioButton Name="NavTweaks" Style="{StaticResource Nav}" Tag="&#xE9E9;" Content="Otimizar"/>
           <RadioButton Name="NavProgramas" Style="{StaticResource Nav}" Tag="&#xE71D;" Content="Programas"/>
           <RadioButton Name="NavPacotes" Style="{StaticResource Nav}" Tag="&#xE7B8;" Content="Pacotes"/>
           <RadioButton Name="NavDrivers" Style="{StaticResource Nav}" Tag="&#xE950;" Content="Drivers"/>
           <RadioButton Name="NavImpressoras" Style="{StaticResource Nav}" Tag="&#xE749;" Content="Impressoras"/>
           <RadioButton Name="NavPerfis" Style="{StaticResource Nav}" Tag="&#xE77B;" Content="Perfis"/>
-          <RadioButton Name="NavBateria" Style="{StaticResource Nav}" Tag="&#xE83F;" Content="Bateria e energia"/>
+          <RadioButton Name="NavBateria" Style="{StaticResource Nav}" Tag="&#xE945;" Content="Bateria e energia"/>
         </StackPanel>
+        </ScrollViewer>
       </DockPanel>
     </Border>
 
     <!-- Luz de fundo, parada -->
-    <Canvas Grid.Column="1" ClipToBounds="True" IsHitTestVisible="False">
+    <Canvas Name="FundoArea" Background="{DynamicResource Fundo}" Grid.Column="1" ClipToBounds="True" IsHitTestVisible="False">
       <Ellipse Canvas.Right="-380" Canvas.Top="-420" Width="1200" Height="800" Fill="{DynamicResource Luz1}"/>
       <Ellipse Canvas.Left="-420" Canvas.Bottom="-380" Width="1000" Height="760" Fill="{DynamicResource Luz2}"/>
     </Canvas>
@@ -644,31 +685,37 @@
       </Grid.RowDefinitions>
 
       <!-- Diagnóstico -->
-      <Grid Name="PgDiagnostico" Margin="32,26,32,8">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,18">
+      <Grid Name="PgDiagnostico" >
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
             <Button Name="BtnRelatorio" Content="Abrir relatório" Style="{StaticResource BtnSec}" Margin="0,0,8,0" IsEnabled="False"/>
             <Button Name="BtnDiagnostico" Content="Rodar diagnóstico"/>
           </StackPanel>
           <StackPanel>
             <TextBlock Text="Diagnóstico" Style="{StaticResource TituloPagina}"/>
-            <TextBlock Text="Descobre por que o PC está lento ou instável. Não altera nada." Style="{StaticResource SubPagina}"/>
+            <TextBlock Text="Descobre por que o PC está lento ou instável e mostra como resolver." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
-        <UniformGrid Grid.Row="1" Rows="1" Margin="0,0,0,14">
-          <Border Style="{StaticResource Cartao}" Padding="16,12" Margin="0,0,10,0">
-            <StackPanel><TextBlock Name="TxtNumCrit" Text="–" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Vermelho}"/><TextBlock Text="Crítico" Foreground="{DynamicResource Texto2}"/></StackPanel>
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid Name="PnlAchados">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <UniformGrid Name="GrdContagem" Grid.Row="1" Rows="1" Margin="0,0,0,14">
+          <Border Style="{StaticResource Cartao}" Padding="16,8" Margin="0,0,10,0">
+            <StackPanel Orientation="Horizontal"><TextBlock Name="TxtNumCrit" Text="–" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Vermelho}"/><TextBlock Text="Crítico" VerticalAlignment="Center" Margin="10,3,0,0" Foreground="{DynamicResource Texto2}"/></StackPanel>
           </Border>
-          <Border Style="{StaticResource Cartao}" Padding="16,12" Margin="5,0,5,0">
-            <StackPanel><TextBlock Name="TxtNumAten" Text="–" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Laranja}"/><TextBlock Text="Atenção" Foreground="{DynamicResource Texto2}"/></StackPanel>
+          <Border Style="{StaticResource Cartao}" Padding="16,8" Margin="5,0,5,0">
+            <StackPanel Orientation="Horizontal"><TextBlock Name="TxtNumAten" Text="–" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Laranja}"/><TextBlock Text="Atenção" VerticalAlignment="Center" Margin="10,3,0,0" Foreground="{DynamicResource Texto2}"/></StackPanel>
           </Border>
-          <Border Style="{StaticResource Cartao}" Padding="16,12" Margin="10,0,0,0">
-            <StackPanel><TextBlock Name="TxtNumOk" Text="–" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Verde}"/><TextBlock Text="OK" Foreground="{DynamicResource Texto2}"/></StackPanel>
+          <Border Style="{StaticResource Cartao}" Padding="16,8" Margin="10,0,0,0">
+            <StackPanel Orientation="Horizontal"><TextBlock Name="TxtNumOk" Text="–" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Verde}"/><TextBlock Text="OK" VerticalAlignment="Center" Margin="10,3,0,0" Foreground="{DynamicResource Texto2}"/></StackPanel>
           </Border>
         </UniformGrid>
         <Border Grid.Row="2" Style="{StaticResource Cartao}" Padding="6,12,6,4">
@@ -681,21 +728,48 @@
             </DataGrid.Columns>
           </DataGrid>
         </Border>
+        </Grid>
+
+        <!-- Abre pelo botão "Escolher o que abre" -->
+        <DockPanel Name="PnlInicio" Visibility="Collapsed">
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+              <Button Name="BtnInicioVoltar" Content="Voltar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
+              <Button Name="BtnInicioAplicar" Content="Aplicar"/>
+            </StackPanel>
+            <StackPanel>
+              <TextBlock Name="TxtInicioTitulo" FontSize="16.5" FontWeight="SemiBold" Foreground="{DynamicResource Texto}"/>
+              <TextBlock Foreground="{DynamicResource Texto2}" TextWrapping="Wrap" Margin="0,3,12,0"
+                         Text="Desligar só impede de abrir junto com o Windows: o programa continua instalado e abre normalmente. Pra voltar, ligue de novo aqui ou no Gerenciador de Tarefas."/>
+            </StackPanel>
+          </DockPanel>
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <Border Style="{StaticResource Cartao}" Padding="16,4" VerticalAlignment="Top">
+              <StackPanel Name="PnlInicioLista"/>
+            </Border>
+          </ScrollViewer>
+        </DockPanel>
+        </Grid>
       </Grid>
 
       <!-- Manutenção -->
-      <Grid Name="PgManutencao" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,18">
+      <Grid Name="PgManutencao" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <Button Name="BtnManutencao" DockPanel.Dock="Right" VerticalAlignment="Top" Content="Executar manutenção"/>
           <StackPanel>
             <TextBlock Text="Manutenção" Style="{StaticResource TituloPagina}"/>
             <TextBlock Text="Limpeza, otimização e reparo dos arquivos do Windows." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
           <Grid>
             <Grid.ColumnDefinitions>
@@ -743,21 +817,27 @@
             </StackPanel>
           </Grid>
         </ScrollViewer>
+        </Grid>
       </Grid>
 
       <!-- Reparos -->
-      <Grid Name="PgReparos" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,18">
+      <Grid Name="PgReparos" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <Button Name="BtnReparos" DockPanel.Dock="Right" VerticalAlignment="Top" Content="Executar selecionados"/>
           <StackPanel>
             <TextBlock Text="Reparos" Style="{StaticResource TituloPagina}"/>
             <TextBlock Text="Correções direcionadas. Ative só o que resolve o problema do momento." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
           <StackPanel>
             <StackPanel Name="BarSelReparos" Orientation="Horizontal" Margin="0,0,0,10"/>
@@ -766,15 +846,14 @@
             </Border>
           </StackPanel>
         </ScrollViewer>
+        </Grid>
       </Grid>
 
       <!-- Limpeza -->
-      <Grid Name="PgLimpeza" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,18">
+      <Grid Name="PgLimpeza" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <Button Name="BtnLimpar" DockPanel.Dock="Right" VerticalAlignment="Top" Content="Limpar selecionados"/>
           <Button Name="BtnAnalisarLimpeza" DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource BtnSec}" Content="Analisar de novo" Margin="0,0,10,0"/>
           <StackPanel>
@@ -782,6 +861,13 @@
             <TextBlock Name="TxtResumoLimpeza" Text="Libera espaço e tira da inicialização o que sobrou de programas desinstalados." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
           <StackPanel>
             <StackPanel Name="BarSelLimpeza" Orientation="Horizontal" Margin="0,0,0,14"/>
@@ -795,16 +881,14 @@
             </Border>
           </StackPanel>
         </ScrollViewer>
+        </Grid>
       </Grid>
 
       <!-- Otimizar (debloat + ajustes) -->
-      <Grid Name="PgTweaks" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,16">
+      <Grid Name="PgTweaks" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
             <Button Name="BtnTweaksVerificar" Content="Verificar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
             <Button Name="BtnTweaksAplicar" Content="Aplicar alterações"/>
@@ -814,8 +898,21 @@
             <TextBlock Name="TxtResumoTweaks" Text="Debloat e ajustes do Windows, cada um com desfazer." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
-        <DockPanel Grid.Row="1" Margin="0,0,0,14" LastChildFill="False">
-          <Border DockPanel.Dock="Left" Background="{DynamicResource SegFundo}" BorderBrush="{DynamicResource Linha}" BorderThickness="1" CornerRadius="14" Padding="3">
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="1" Margin="0,0,0,8">
+          <CheckBox Name="ChkContasNovas" DockPanel.Dock="Right" IsChecked="True" VerticalAlignment="Top" Margin="0,8,0,0"
+                    ToolTip="Grava os ajustes de usuário também no perfil padrão: contas criadas depois já nascem assim.">
+            <TextBlock Text="Também em contas novas" Foreground="{DynamicResource Texto2}"/>
+          </CheckBox>
+          <WrapPanel>
+          <Border DockPanel.Dock="Left" Background="{DynamicResource SegFundo}" BorderBrush="{DynamicResource Linha}" BorderThickness="1" CornerRadius="14" Padding="3" Margin="0,0,12,6">
             <StackPanel Orientation="Horizontal">
               <RadioButton Name="RbNivelSeguro" Style="{StaticResource Segmento}" GroupName="NivelTweak" Content="Seguro"
                            ToolTip="Pode ir em qualquer PC de cliente"/>
@@ -825,31 +922,26 @@
                            ToolTip="Tira coisas que alguém pode usar"/>
             </StackPanel>
           </Border>
-          <CheckBox Name="ChkContasNovas" DockPanel.Dock="Right" IsChecked="True" VerticalAlignment="Center"
-                    ToolTip="Grava os ajustes de usuário também no perfil padrão: contas criadas depois já nascem assim.">
-            <TextBlock Text="Também em contas novas" Foreground="{DynamicResource Texto2}"/>
-          </CheckBox>
-          <Grid DockPanel.Dock="Left" Width="260" Margin="14,0,0,0" VerticalAlignment="Center">
+          <Grid DockPanel.Dock="Left" Width="260" Margin="0,0,12,6" VerticalAlignment="Center">
             <TextBox Name="TxtBuscaTweaks"/>
             <TextBlock Name="TxtBuscaTweaksDica" Text="Procurar um ajuste…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
                        VerticalAlignment="Center" Margin="11,0,0,0"/>
           </Grid>
+          </WrapPanel>
         </DockPanel>
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
           <StackPanel Name="PnlTweaks">
             <TextBlock Text="Verificando o que já está aplicado…" Foreground="{DynamicResource Texto2}" Margin="0,8"/>
           </StackPanel>
         </ScrollViewer>
+        </Grid>
       </Grid>
 
       <!-- Programas instalados: atualizar, desinstalar e caçar os rastros -->
-      <Grid Name="PgProgramas" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,16">
+      <Grid Name="PgProgramas" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
             <Button Name="BtnAppsRecarregar" Content="Recarregar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
                     ToolTip="Lê de novo o que está instalado e procura atualizações"/>
@@ -862,24 +954,36 @@
             <TextBlock Name="TxtResumoApps" Text="Tudo o que está instalado: atualizar, desinstalar e caçar os rastros." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
-        <DockPanel Grid.Row="1" Margin="0,0,0,14" LastChildFill="False">
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="1" Margin="0,0,0,4">
+          <DockPanel Margin="0,0,0,10" LastChildFill="False">
           <Border DockPanel.Dock="Left" Background="{DynamicResource SegFundo}" BorderBrush="{DynamicResource Linha}" BorderThickness="1" CornerRadius="14" Padding="3">
             <StackPanel Orientation="Horizontal">
               <RadioButton Name="RbAppsTodos" Style="{StaticResource Segmento}" GroupName="FiltroApps" Content="Todos" IsChecked="True"/>
               <RadioButton Name="RbAppsAtualizar" Style="{StaticResource Segmento}" GroupName="FiltroApps" Content="Com atualização"/>
             </StackPanel>
           </Border>
-          <CheckBox Name="ChkDesSilencioso" DockPanel.Dock="Left" IsChecked="True" VerticalAlignment="Center" Margin="16,0,0,0"
-                    ToolTip="Usa o modo silencioso do instalador quando ele tem (MSI, Inno, NSIS). Sem isso, o desinstalador abre as telas dele.">
-            <TextBlock Text="Desinstalar em silêncio quando der" Foreground="{DynamicResource Texto2}"/>
-          </CheckBox>
-          <StackPanel Name="BarSelApps" Orientation="Horizontal" Margin="16,0,0,0" DockPanel.Dock="Left" VerticalAlignment="Center"/>
           <Grid DockPanel.Dock="Right" Width="240" VerticalAlignment="Center">
             <TextBox Name="TxtBuscaApps"/>
             <TextBlock Name="TxtBuscaAppsDica" Text="Filtrar por nome ou fabricante…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
                        VerticalAlignment="Center" Margin="11,0,0,0"/>
           </Grid>
         </DockPanel>
+          <DockPanel Margin="0,0,0,10" LastChildFill="False">
+          <CheckBox Name="ChkDesSilencioso" DockPanel.Dock="Left" IsChecked="True" VerticalAlignment="Center" Margin="4,0,0,0"
+                    ToolTip="Usa o modo silencioso do instalador quando ele tem (MSI, Inno, NSIS). Sem isso, o desinstalador abre as telas dele.">
+            <TextBlock Text="Desinstalar em silêncio quando der" Foreground="{DynamicResource Texto2}"/>
+          </CheckBox>
+          <StackPanel Name="BarSelApps" Orientation="Horizontal" Margin="16,0,0,0" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+        </DockPanel>
+        </StackPanel>
         <Border Name="BrdApps" Grid.Row="2" Style="{StaticResource Cartao}" Padding="6,12,6,4">
           <DataGrid Name="DgApps" SelectionMode="Extended" EnableRowVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
             <DataGrid.Columns>
@@ -955,17 +1059,14 @@
             </Border>
           </ScrollViewer>
         </DockPanel>
+        </Grid>
       </Grid>
 
       <!-- Pacotes: catálogo pra instalar (com os que o usuário adiciona) -->
-      <Grid Name="PgPacotes" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,16">
+      <Grid Name="PgPacotes" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
             <Button Name="BtnPacVerificar" Content="Verificar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
             <Button Name="BtnPacAdicionar" Content="Procurar na internet" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
@@ -977,8 +1078,23 @@
             <TextBlock Name="TxtResumoPacotes" Text="Marque o que instalar. Tudo de fonte oficial (winget, Chocolatey, Microsoft Store, CDN do Office)." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
-        <DockPanel Grid.Row="1" Margin="0,0,0,14" LastChildFill="False">
-          <Border DockPanel.Dock="Left" Background="{DynamicResource SegFundo}" BorderBrush="{DynamicResource Linha}" BorderThickness="1" CornerRadius="14" Padding="3">
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="1" Margin="0,0,0,8">
+          <Grid DockPanel.Dock="Right" Width="200" VerticalAlignment="Top">
+            <TextBox Name="TxtBuscaPac" ToolTip="Filtra a lista. Enter procura na internet (winget e Chocolatey)"/>
+            <TextBlock Name="TxtBuscaPacDica" Text="Filtrar…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
+                       VerticalAlignment="Center" Margin="11,0,0,0"/>
+          </Grid>
+          <WrapPanel>
+          <Border DockPanel.Dock="Left" Background="{DynamicResource SegFundo}" BorderBrush="{DynamicResource Linha}" BorderThickness="1" CornerRadius="14" Padding="3" Margin="0,0,12,6">
             <StackPanel Orientation="Horizontal">
               <RadioButton Name="RbPresetBasico" Style="{StaticResource Segmento}" GroupName="PresetProg" Content="Básico" Tag="Basico"
                            ToolTip="PC de cliente: navegador, PDF, 7-Zip, VLC, AnyDesk e runtimes"/>
@@ -992,16 +1108,12 @@
                            ToolTip="Visual C++, .NET, DirectX: o que os All-in-One instalam"/>
             </StackPanel>
           </Border>
-          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,6">
             <StackPanel Name="BarSelPacotes" Orientation="Horizontal" Margin="0"/>
             <Button Name="BtnPacOcultos" Style="{StaticResource BtnMini}" Margin="0" Visibility="Collapsed"
                     ToolTip="Volta pra lista os pacotes padrão que você tirou"/>
           </StackPanel>
-          <Grid DockPanel.Dock="Right" Width="200" VerticalAlignment="Center">
-            <TextBox Name="TxtBuscaPac" ToolTip="Filtra a lista. Enter procura na internet (winget e Chocolatey)"/>
-            <TextBlock Name="TxtBuscaPacDica" Text="Filtrar…" Foreground="{DynamicResource Texto3}" IsHitTestVisible="False"
-                       VerticalAlignment="Center" Margin="11,0,0,0"/>
-          </Grid>
+          </WrapPanel>
         </DockPanel>
         <ScrollViewer Grid.Row="2" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto">
           <StackPanel>
@@ -1045,16 +1157,14 @@
           </StackPanel>
           </StackPanel>
         </ScrollViewer>
+        </Grid>
       </Grid>
 
       <!-- Drivers -->
-      <Grid Name="PgDrivers" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,16">
+      <Grid Name="PgDrivers" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
             <Button Name="BtnDrvProcurar" Content="Procurar atualizações" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
             <Button Name="BtnDrvInstalar" Content="Atualizar selecionados"/>
@@ -1064,6 +1174,14 @@
             <TextBlock Name="TxtResumoDrv" Text="Só fonte oficial: Windows Update, NVIDIA e o fabricante do PC. Ponto de restauração e cópia dos drivers atuais antes de trocar." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
         <StackPanel Grid.Row="1" Margin="0,0,0,14">
           <!-- Fabricante do PC -->
           <Border Style="{StaticResource Cartao}" Padding="16,12" Margin="0,0,0,12">
@@ -1079,20 +1197,20 @@
               </StackPanel>
             </DockPanel>
           </Border>
-          <DockPanel LastChildFill="False">
-            <CheckBox Name="ChkDrvTodos" DockPanel.Dock="Left" VerticalAlignment="Center"
+          <WrapPanel>
+            <CheckBox Name="ChkDrvTodos" Margin="0,0,0,6" DockPanel.Dock="Left" VerticalAlignment="Center"
                       ToolTip="Mostra também os dispositivos com driver do próprio Windows que estão em dia">
               <TextBlock Text="Mostrar todos os dispositivos" Foreground="{DynamicResource Texto2}"/>
             </CheckBox>
-            <StackPanel Name="BarSelDrivers" Orientation="Horizontal" Margin="16,0,0,0" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+            <StackPanel Name="BarSelDrivers" Orientation="Horizontal" Margin="16,0,12,6" DockPanel.Dock="Left" VerticalAlignment="Center"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-              <Button Name="BtnDrvBackup" Content="Backup dos drivers" Style="{StaticResource BtnMini}"
+              <Button Name="BtnDrvBackup" Content="Backup dos drivers" Style="{StaticResource BtnMini}" Margin="0,0,6,6"
                       ToolTip="Copia os drivers em uso pra uma pasta (pendrive): depois de formatar, é só Restaurar backup"/>
-              <Button Name="BtnDrvRestaurar" Content="Restaurar backup" Style="{StaticResource BtnMini}"/>
-              <Button Name="BtnDrvLimpar" Content="Limpar versões antigas" Style="{StaticResource BtnMini}"
+              <Button Name="BtnDrvRestaurar" Content="Restaurar backup" Style="{StaticResource BtnMini}" Margin="0,0,6,6"/>
+              <Button Name="BtnDrvLimpar" Content="Limpar versões antigas" Style="{StaticResource BtnMini}" Margin="0,0,6,6"
                       ToolTip="Apaga do repositório do Windows versões velhas de drivers que já foram substituídas e não estão em uso"/>
             </StackPanel>
-          </DockPanel>
+          </WrapPanel>
         </StackPanel>
         <Border Grid.Row="2" Style="{StaticResource Cartao}" Padding="6,12,6,4">
           <Grid>
@@ -1167,16 +1285,14 @@
             </DataGrid>
           </Grid>
         </Border>
+        </Grid>
       </Grid>
 
       <!-- Impressoras -->
-      <Grid Name="PgImpressoras" Margin="32,26,32,8" Visibility="Collapsed">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,16">
+      <Grid Name="PgImpressoras" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
             <Button Name="BtnImpProcurar" Content="Procurar impressoras" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
             <Button Name="BtnImpAdicionar" Content="Adicionar selecionadas"/>
@@ -1186,6 +1302,14 @@
             <TextBlock Name="TxtResumoImp" Text="Acha as impressoras no USB e na rede, instala o driver oficial e configura pelo nome (o IP pode mudar à vontade)." Style="{StaticResource SubPagina}"/>
           </StackPanel>
         </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
         <DockPanel Grid.Row="1" Margin="0,0,0,14" LastChildFill="False">
           <CheckBox Name="ChkImpScanner" DockPanel.Dock="Left" IsChecked="True" VerticalAlignment="Center"
                     ToolTip="Multifuncionais Epson: instala o Epson Scan 2 junto com a impressora.">
@@ -1209,16 +1333,30 @@
             </Border>
           </StackPanel>
         </ScrollViewer>
+        </Grid>
       </Grid>
 
       <!-- Perfis -->
-      <Grid Name="PgPerfis" Margin="32,26,32,8" Visibility="Collapsed">
+      <Grid Name="PgPerfis" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+            <Button Name="BtnPerfilSalvar" Content="Salvar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
+            <Button Name="BtnPerfilAplicar" Content="Aplicar neste PC"/>
+          </StackPanel>
+          <StackPanel>
+            <TextBlock Text="Perfis" Style="{StaticResource TituloPagina}"/>
+            <TextBlock Name="TxtPerfilResumo" Style="{StaticResource SubPagina}"/>
+          </StackPanel>
+        </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="200"/>
           <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <DockPanel Margin="0,0,20,0">
-          <TextBlock DockPanel.Dock="Top" Text="Perfis" Style="{StaticResource TituloPagina}" Margin="0,0,0,14"/>
           <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
             <Button Name="BtnPerfilNovo" Content="Novo perfil" Style="{StaticResource BtnSec}" HorizontalAlignment="Stretch" Margin="0,0,0,8"/>
             <Button Name="BtnPerfilImportar" Content="Importar .json" Style="{StaticResource BtnSec}" HorizontalAlignment="Stretch"/>
@@ -1234,15 +1372,10 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
           <DockPanel Margin="0,0,0,12">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
-              <Button Name="BtnPerfilSalvar" Content="Salvar" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
-              <Button Name="BtnPerfilAplicar" Content="Aplicar neste PC"/>
-            </StackPanel>
             <StackPanel>
               <TextBox Name="TxtPerfilNome" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,6"/>
               <TextBox Name="TxtPerfilDesc" Margin="0,0,0,6"/>
-              <TextBlock Name="TxtPerfilResumo" Foreground="{DynamicResource Texto2}"/>
-              <WrapPanel Margin="0,10,0,0">
+              <WrapPanel Margin="0,4,0,0">
                 <Button Name="BtnPerfilCapturar" Content="Copiar deste PC" Style="{StaticResource BtnSec}" Margin="0,0,4,6" Padding="9,5" FontSize="13"
                         ToolTip="Marca no perfil o que está aplicado/instalado neste PC agora (ajustes, programas, impressoras)."/>
                 <Button Name="BtnPerfilDuplicar" Content="Duplicar" Style="{StaticResource BtnSec}" Margin="0,0,4,6" Padding="9,5" FontSize="13"/>
@@ -1299,33 +1432,39 @@
             </Grid>
           </ScrollViewer>
         </Grid>
+        </Grid>
       </Grid>
 
       <!-- Bateria e energia -->
-      <Grid Name="PgBateria" Margin="32,26,32,8" Visibility="Collapsed">
+      <Grid Name="PgBateria" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border Style="{StaticResource TopoArea}">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Left" MaxWidth="280" Margin="0,0,16,0">
+            <TextBlock Text="Bateria e energia" Style="{StaticResource TituloPagina}"/>
+            <TextBlock Name="TxtResumoBat" Text="Saúde, consumo real, suspensão, GPU dedicada e plano de energia." Style="{StaticResource SubPagina}"/>
+          </StackPanel>
+          <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Top">
+            <Button Name="BtnConsumo" Content="Teste de consumo" Style="{StaticResource BtnSec}" Margin="0,0,8,6"
+                    ToolTip="Mede quantos watts o note gasta parado, no YouTube e navegando (6-8 min, na bateria). Siga as instruções no log."/>
+            <Button Name="BtnRelBateria" Content="Relatório do Windows" Style="{StaticResource BtnSec}" Margin="0,0,8,6"/>
+            <Button Name="BtnEnergia" Content="Análise de 60 s" Style="{StaticResource BtnSec}" Margin="0,0,8,6"
+                    ToolTip="powercfg /energy: rastreia o que impede o PC de economizar energia. Deixe parado, de preferência na bateria."/>
+            <Button Name="BtnBateria" Content="Analisar" Style="{StaticResource BtnSec}" Margin="0,0,0,6"/>
+          </WrapPanel>
+        </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" Margin="32,20,32,8">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,18">
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-            <Button Name="BtnConsumo" Content="Teste de consumo" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
-                    ToolTip="Mede quantos watts o note gasta parado, no YouTube e navegando (6-8 min, na bateria). Siga as instruções no log."/>
-            <Button Name="BtnRelBateria" Content="Relatório do Windows" Style="{StaticResource BtnSec}" Margin="0,0,8,0"/>
-            <Button Name="BtnEnergia" Content="Análise de 60 s" Style="{StaticResource BtnSec}" Margin="0,0,8,0"
-                    ToolTip="powercfg /energy: rastreia o que impede o PC de economizar energia. Deixe parado, de preferência na bateria."/>
-            <Button Name="BtnBateria" Content="Analisar" Style="{StaticResource BtnSec}"/>
-          </StackPanel>
-          <StackPanel>
-            <TextBlock Text="Bateria e energia" Style="{StaticResource TituloPagina}"/>
-            <TextBlock Name="TxtResumoBat" Text="Saúde, consumo real, suspensão, GPU dedicada e plano de energia." Style="{StaticResource SubPagina}"/>
-          </StackPanel>
-        </DockPanel>
+
         <Grid Grid.Row="1">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="3*"/>
             <ColumnDefinition Width="18"/>
-            <ColumnDefinition Width="2*" MinWidth="300"/>
+            <ColumnDefinition Width="2*" MinWidth="240"/>
           </Grid.ColumnDefinitions>
           <DockPanel Grid.Column="0">
             <TextBlock DockPanel.Dock="Top" Text="ACHADOS" Style="{StaticResource Secao}"/>
@@ -1377,19 +1516,20 @@
             </ScrollViewer>
           </DockPanel>
         </Grid>
+        </Grid>
       </Grid>
 
       <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeNS"/>
 
       <!-- Log -->
-      <Border Grid.Row="2" Margin="32,0,32,0" Background="{DynamicResource Console}" CornerRadius="14" BorderBrush="{DynamicResource Linha}" BorderThickness="1">
+      <Border Name="LogArea" Grid.Row="2" Margin="32,0,32,0" Background="{DynamicResource Console}" CornerRadius="14" BorderBrush="{DynamicResource Linha}" BorderThickness="1">
         <TextBox Name="TxtLog" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="13"
                  Background="Transparent" Foreground="{DynamicResource Texto2}" BorderThickness="0" Padding="12,10"
                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
       </Border>
 
       <!-- Status -->
-      <DockPanel Grid.Row="3" Margin="34,10,32,14">
+      <DockPanel Name="StatusArea" Grid.Row="3" Margin="34,10,32,14">
         <TextBlock Name="TxtPct" DockPanel.Dock="Right" Width="46" TextAlignment="Right" FontSize="13" Foreground="{DynamicResource Texto2}"
                    VerticalAlignment="Center" Visibility="Collapsed"/>
         <ProgressBar Name="PbOcupado" DockPanel.Dock="Right" Width="240" Maximum="100" IsIndeterminate="True" Visibility="Collapsed" VerticalAlignment="Center" Margin="16,0,0,0"/>
@@ -1400,7 +1540,7 @@
           <TextBlock Text="Terminal ao vivo" Foreground="{DynamicResource Texto2}" FontSize="13"/>
         </CheckBox>
         <Popup Name="PopTarefas" DockPanel.Dock="Right" PlacementTarget="{Binding ElementName=BtnTarefas}" Placement="Top"
-               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+               StaysOpen="False" AllowsTransparency="True" PopupAnimation="None">
           <Border Style="{StaticResource Cartao}" Padding="16,12" Width="440" Margin="8">
             <StackPanel Name="PnlTarefas"/>
           </Border>

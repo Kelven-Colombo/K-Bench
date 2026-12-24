@@ -159,6 +159,7 @@ function Show-KPacoteAchado {
     $u.TxtPacCategoriaNova.Text = ''
     $u.ScrPacBusca.Visibility = 'Collapsed'; $u.TxtPacBuscaResumo.Visibility = 'Collapsed'
     $u.PnlPacResultado.Visibility = 'Visible'
+    Start-KEntrada $u.PnlPacResultado -Y 6 -Ms 160
     $u.BtnPacSalvar.Visibility = 'Visible'
     $u.BtnPacCancelar.Content = if ($script:KBuscaPacotes) { 'Voltar aos resultados' } else { 'Cancelar' }
     $u.BtnPacSalvar.Content = if ($ja -and $ja.Oculto) { 'Trazer de volta' } else { 'Pôr na lista' }
@@ -205,6 +206,7 @@ function Hide-KFormPacote {
 function Open-KBuscaPacotes([string]$Texto) {
     $u = $script:KUi
     $u.PnlAddPacote.Visibility = 'Visible'
+    Start-KEntrada $u.PnlAddPacote -Y 6 -Ms 160
     if ($Texto) { $u.TxtPacLinha.Text = $Texto; Find-KPacoteGui } else { $u.TxtPacLinha.Focus() | Out-Null }
 }
 

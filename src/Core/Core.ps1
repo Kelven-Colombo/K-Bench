@@ -4,7 +4,7 @@
 
 if (-not $global:KB) {
     $global:KB = [hashtable]::Synchronized(@{
-        Versao     = '1.5.0'
+        Versao     = '1.6.0'
         Raiz       = Join-Path $env:ProgramData 'K-Bench'
         LogFile    = $null
         LogSink    = $null      # ConcurrentQueue quando a GUI está ativa
@@ -228,4 +228,17 @@ function New-KPontoRestauracao {
         if ($null -ne $freqAntiga) { Set-ItemProperty $k -Name SystemRestorePointCreationFrequency -Value $freqAntiga -Type DWord }
         else { Remove-ItemProperty $k -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue }
     }
+}
+
+# Get-PhysicalDisk e Get-Volume às vezes devolvem o código (0) em vez do texto (Healthy), quando vários
+# runspaces carregam o módulo Storage ao mesmo tempo. Aqui os dois formatos viram sempre o texto.
+function ConvertTo-KTextoDisco([ValidateSet('Saude', 'Midia', 'Barramento', 'Unidade')][string]$Campo, $Valor) {
+    $nomes = @{
+        Saude      = @{ 0 = 'Healthy'; 1 = 'Warning'; 2 = 'Unhealthy'; 5 = 'Unknown' }
+        Midia      = @{ 0 = 'Unspecified'; 3 = 'HDD'; 4 = 'SSD'; 5 = 'SCM' }
+        Barramento = @{ 1 = 'SCSI'; 3 = 'ATA'; 7 = 'USB'; 8 = 'RAID'; 10 = 'SAS'; 11 = 'SATA'; 12 = 'SD'; 13 = 'MMC'; 17 = 'NVMe' }
+        Unidade    = @{ 0 = 'Unknown'; 2 = 'Removable'; 3 = 'Fixed'; 4 = 'Remote'; 5 = 'CD-ROM'; 6 = 'RAM' }
+    }[$Campo]
+    $n = 0
+    if ([int]::TryParse("$Valor", [ref]$n) -and $nomes.ContainsKey($n)) { $nomes[$n] } else { "$Valor" }
 }

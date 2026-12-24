@@ -20,7 +20,8 @@ Status: especificação levantada em 18/11/2026. Nada implementado ainda.
 | Segredos | Nada sensível no repo (senhas, chaves, dados da loja). |
 | Perfis | Criados/editados **dentro do programa** ("Salvar como perfil"). |
 | Desfazer | **Por tweak**: cada ajuste sabe se reverter, + ponto de restauração antes de aplicar. |
-| Visual | **Escuro por padrão**, inspirado no macOS: barra lateral, cartões arredondados, interruptores, barra de título escura. |
+| Visual | Inspirado no macOS: barra lateral escura, cartões arredondados, interruptores. Claro, escuro ou o do sistema (padrão). **Uma cor por área** (`src\Gui\Areas.ps1`) no menu, nos botões, nas abas e num fio embaixo do cabeçalho, que é liso e neutro como a barra de título; crítico, atenção e ok têm cor fixa. |
+| Movimento | Curto, só opacidade e deslocamento (`src\Gui\Animacoes.ps1`): troca de tela, cascata do resultado, item resolvido, interruptor e botões. Desliga junto com os "Efeitos de animação" do Windows e em PC sem aceleração de vídeo. |
 | Atendimentos/relatório pro cliente | Fora do escopo por enquanto. |
 
 ## 2. Módulos
@@ -51,6 +52,11 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
 - Monitor de Confiabilidade (apps que mais travam), drivers com erro (`Get-PnpDevice`).
 - Bateria (capacidade vs. fábrica + `powercfg /batteryreport`).
 - Saída: resumo na tela + relatório HTML local para o técnico.
+- **Todo problema traz o que fazer** (`Solucoes.ps1`, um teste garante): resolver ali mesmo (plano Equilibrado, Inicialização Rápida,
+  assinaturas do Defender, teste de memória, leitor SMART, verificar o disco, DISM/SFC), abrir a página certa já filtrada
+  (Limpeza, Programas, Drivers, Bateria) ou a tela do Windows. Peça gasta vira texto, não botão. O que mexe em segurança só abre a tela.
+- **Programas na inicialização:** liga/desliga por programa, no mesmo lugar do Gerenciador de Tarefas (`StartupApproved`); nada é apagado.
+- Resolveu, só aquela verificação roda de novo (`Invoke-KVerificacao`); ao voltar de outra página ou do Windows, também. O relatório sai atualizado.
 
 ### 2.2.1 Bateria e energia (notebooks) — entregue junto com a F1
 - Diagnóstico: saúde e ciclos, limite de carga (80%), consumo real em W pelas descargas do relatório do Windows,

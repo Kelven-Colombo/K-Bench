@@ -26,7 +26,7 @@ function New-KJanela {
     try { $janela.Icon = $janela.FindResource('Logo') } catch {}   # ícone da janela e da barra de tarefas
     $janela.TaskbarItemInfo = New-Object System.Windows.Shell.TaskbarItemInfo   # progresso no ícone da barra de tarefas
     Set-KTema $janela (Get-KTemaEscolhido)
-    $janela.Add_SourceInitialized({ Set-KTema $script:KUi.Janela $script:KTemaAtual.Tema })
+    $janela.Add_SourceInitialized({ Set-KBarraTitulo $script:KUi.Janela })   # só agora a barra de título existe
     # Tema "sistema": acompanha se o Windows trocou enquanto a janela estava em segundo plano
     $janela.Add_Activated({
         $t = $script:KTemaAtual
@@ -48,17 +48,22 @@ function New-KJanela {
         NavProgramas = 'PgProgramas'; NavPacotes = 'PgPacotes'; NavDrivers = 'PgDrivers'; NavImpressoras = 'PgImpressoras'
         NavPerfis = 'PgPerfis'; NavBateria = 'PgBateria'
     }
+    $script:KNavAtual = 'NavDiagnostico'
     foreach ($nav in $script:KPaginas.Keys) {
         $ui[$nav].Add_Checked({
             param($s)
+            Set-KAreaAberta $s.Name
             foreach ($p in $script:KPaginas.GetEnumerator()) {
                 $script:KUi[$p.Value].Visibility = if ($p.Key -eq $s.Name) { 'Visible' } else { 'Collapsed' }
             }
             Invoke-KDesenhoPendente $script:KPaginas[$s.Name]
+            Start-KTrocaTela $s.Name $script:KNavAtual
+            $script:KNavAtual = $s.Name
         })
     }
     if (-not (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)) { $ui.NavBateria.Content = 'Energia' }
 
+    Initialize-KAnimacoes
     Initialize-KPaginaDiagnostico
     Initialize-KPaginaManutencao
     Initialize-KPaginaLimpeza

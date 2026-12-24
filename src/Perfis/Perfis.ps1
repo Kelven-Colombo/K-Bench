@@ -115,7 +115,7 @@ function Get-KResumoPerfil($Perfil) {
     $ni = @($i.Drivers).Count + @($i.Lembradas).Count
     if ($ni) { $partes += "$(@($i.Lembradas).Count) impressora(s), $(@($i.Drivers).Count) driver(s)" }
     if ($Perfil.AtualizarDrivers) { $partes += 'atualiza drivers' }
-    if ($Perfil.Manutencao -ne 'Nenhuma') { $partes += "manutenção $($Perfil.Manutencao.ToLower())" }
+    if ($Perfil.Manutencao -ne 'Nenhuma') { $partes += "manutenção $(if ($Perfil.Manutencao -eq 'Rapida') { 'rápida' } else { 'completa' })" }
     $partes -join '  ·  '
 }
 

@@ -147,6 +147,20 @@ function Get-KGpuDedicada {
     [pscustomobject]@{ Nome = $dev.FriendlyName; Id = $dev.InstanceId; Estado = "D$([math]::Max(0, $estado - 1))"; Acordada = ($estado -eq 1) }
 }
 
+# Monitor ligado AGORA na saída da placa dedicada. A resolução do Win32_VideoController não serve: continua lá horas
+# depois de tirar o cabo (visto em 25/12/2026, TV fora desde 14:09 e ainda 3840 às 17h).
+function Test-KMonitorNaDedicada([string]$Id) {
+    foreach ($m in Get-PnpDevice -Class Monitor -PresentOnly -ErrorAction SilentlyContinue) {
+        if ((Get-PnpDeviceProperty -InstanceId $m.InstanceId -KeyName DEVPKEY_Device_Parent -ErrorAction SilentlyContinue).Data -eq $Id) { return $true }
+    }
+    $false
+}
+
+# Sem monitor nela, mas o Windows ainda guarda uma tela da placa: sobra de um monitor que já saiu
+function Test-KTelaFantasma($Gpu) {
+    [bool](Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $Gpu.Nome -and $_.CurrentHorizontalResolution }) -and -not (Test-KMonitorNaDedicada $Gpu.Id)
+}
+
 # Só o estado agora (1 = acordada), pra amostrar várias vezes: ela dorme e acorda a cada poucos segundos
 function Test-KGpuAcordada([string]$Id) {
     $pd = (Get-PnpDeviceProperty -InstanceId $Id -KeyName DEVPKEY_Device_PowerData -ErrorAction SilentlyContinue).Data
@@ -515,11 +529,12 @@ function Get-KDiagBateriaEnergia {
         $gpu.Acordada = $n -ge 3
         $procs = @(Get-KProcessosNaGpuDedicada | Sort-Object -Unique)
         # Monitor ligado na saída da placa dedicada: ela não pode dormir, e fechar programas não resolve
-        $monitor = [bool](Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $gpu.Nome -and $_.CurrentHorizontalResolution })
+        $monitor = Test-KMonitorNaDedicada $gpu.Id
+        $fantasma = $gpu.Acordada -and -not $monitor -and (Test-KTelaFantasma $gpu)
         $det = "$($gpu.Nome): $(if ($n -eq 10) { 'ACORDADA o tempo todo' } elseif ($n) { "acordada em $($n * 10)% do tempo (devia dormir)" } else { 'dormindo' })$(if ($procs) { " | processos usando: $($procs -join ', ')" })"
         $st = if ($gpu.Acordada -and -not $naTomada) { 'Critico' } elseif ($procs) { 'Atencao' } else { 'OK' }
         if ($monitor) { $det = "$($gpu.Nome): acordada porque há um monitor ligado nela"; $st = if ($naTomada) { 'Info' } else { 'Atencao' } }
-        $rec = if ($monitor) { 'Normal na tomada. A saída de vídeo desse monitor passa pela placa dedicada: enquanto ele estiver ligado ela não dorme (+5 a 15 W). Na bateria, desconecte o monitor.' } elseif ($procs) { 'Cada processo com a GPU dedicada aberta pode mantê-la acordada (+5 a 15 W). Feche-os na bateria ou configure-os pra usar a GPU integrada (Configurações > Sistema > Tela > Elementos gráficos).' }
+        $rec = if ($monitor) { 'Normal na tomada. A saída de vídeo desse monitor passa pela placa dedicada: enquanto ele estiver ligado ela não dorme (+5 a 15 W). Na bateria, desconecte o monitor.' } elseif ($fantasma) { 'Um monitor foi usado nela e já saiu, mas o Windows ainda guarda essa tela, e isso pode estar segurando a placa. Reinicie o PC sem o monitor e analise de novo.' } elseif ($procs) { 'Cada processo com a GPU dedicada aberta pode mantê-la acordada (+5 a 15 W). Feche-os na bateria ou configure-os pra usar a GPU integrada (Configurações > Sistema > Tela > Elementos gráficos).' }
         & $add (New-KAchado 'GPU' 'GPU dedicada' $st $det $rec)
         if (Test-KOverclockNvidia) {
             & $add (New-KAchado 'GPU' 'Ajuste automático da NVIDIA (overclock)' $(if ($naTomada) { 'Atencao' } else { 'Critico' }) 'Ligado: pode impedir a placa de dormir na bateria (num Nitro V15, 24 W com ele e 9 W sem)' `
@@ -563,10 +578,10 @@ function Get-KDiagBateriaEnergia {
             $nomes = foreach ($u in $usb) {
                 $id = ($u -split '\\')[0..1] -join '\'
                 $dev = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object InstanceId -like "$id*" | Select-Object -First 1
-                if ($dev) { "$($dev.FriendlyName) ($id)" } else { $id }
+                if ($dev) { "$($dev.FriendlyName) ($id)" }   # a lista é da última análise: o que já foi desconectado não conta
             }
-            & $add (New-KAchado 'Energia' 'USB que não suspende' Atencao ($nomes -join ', ') `
-                'Esse dispositivo impede o USB de economizar energia (comum em receptor de teclado/mouse sem fio). Na bateria, desconecte o receptor se não estiver usando.')
+            if ($nomes) { & $add (New-KAchado 'Energia' 'USB que não suspende' Atencao ($nomes -join ', ') `
+                'Esse dispositivo impede o USB de economizar energia (comum em receptor de teclado/mouse sem fio). Na bateria, desconecte o receptor se não estiver usando.') }
         }
     }
 

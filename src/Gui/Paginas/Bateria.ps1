@@ -213,7 +213,7 @@ function Initialize-KPaginaBateria {
             if ($a) {
                 $script:KUi.DgBateria.ItemsSource = $a
                 $script:KUi.RbBatAchados.IsChecked = $true
-                $script:KUi.TxtResumoBat.Text = 'Teste de consumo: ' + (($a | ForEach-Object { "$($_.Item) $(($_.Detalhe -split ' W')[0]) W" }) -join '  ·  ')
+                $script:KUi.TxtResumoBat.Text = 'Teste de consumo: ' + (($a | ForEach-Object { if ($_.Detalhe -match '^([\d.,]+) W') { "$($_.Item) $($Matches[1]) W" } elseif ($_.Detalhe -like 'Não valeu*') { "$($_.Item): não valeu" } }) -join '  ·  ')
             }
         }
     })

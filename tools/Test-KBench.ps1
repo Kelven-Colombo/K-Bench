@@ -363,6 +363,30 @@ Test-Passo 'Situação das correções de energia' {
     if ($s.Count -ne @(Get-KCorrecoesEnergia).Count) { throw 'contagem não bate' }
     "$(@($s | Where-Object Recomendada).Count) recomendada(s) de $($s.Count)"
 }
+Test-Passo 'Consumo: tela ligada, fase sem uso e monitor que já saiu' {
+    $m = [pscustomobject]@{ Id = 'Navegacao'; W = 6.1; Limite = 12; Minutos = 2; Brilho = 40; Top = @(); GpuAcordadaPct = 0; SemUso = $true }
+    $a = Get-KVereditoConsumo $m; if ($a.Status -ne 'Info' -or $a.Detalhe -notlike 'Não valeu*') { throw 'fase sem uso contou como resultado' }
+    $m.SemUso = $false; if ((Get-KVereditoConsumo $m).Status -ne 'OK') { throw 'fase com uso deixou de contar' }
+    if ((Get-KSegundosParado) -lt 0) { throw 'tempo sem uso' }
+    # Leituras reais de 25/12 (congelada) e de 19/12 (normal)
+    if (-not (Test-KTaxaCongelada (@(31.67) * 2 + @(9.8) * 2 + @(9.35) * 5 + @(25.38) + @(19.42) * 10)) -or (Test-KTaxaCongelada @(7.44, 15.13, 4.96, 6.29, 5.77, 5.59, 5.04, 6.01, 6.19))) { throw 'taxa congelada' }
+    $p = [pscustomobject]@{ Id = 'Parado'; W = 11.2; Limite = 7; Minutos = 2; Brilho = 40; Top = @('WmiPrvSE 1,7%'); GpuAcordadaPct = 0; CpuW = 4.7; SemUso = $false }
+    $a = Get-KVereditoConsumo $p; if ($a.Detalhe -notmatch 'resto 6[.,]5 W' -or $a.Recomendacao -notmatch 'USB') { throw "veredito parado: $($a.Detalhe) $($a.Recomendacao)" }
+    Set-KTelaLigada $true; Set-KTelaLigada $false
+    $v = Get-KVereditoMedidor @([pscustomobject]@{ EnergiaMWh = 1519; QuedaCargaMWh = 1278; CargaPct = 59 }); if ($v.Detalhe -match 'mais\)' -or $v.Status -ne 'OK') { throw "medidor: $($v.Detalhe)" }
+    $v = Get-KVereditoMedidor @([pscustomobject]@{ EnergiaMWh = 500; QuedaCargaMWh = 1500; CargaPct = 59 }); if ($v.Status -ne 'Critico' -or $v.Detalhe -notmatch 'mais\)') { throw 'medidor ruim' }
+    try {
+        # Monitor presente, mas na placa integrada; a dedicada ainda informa a resolução antiga
+        $script:paiT = 'PCI\INTEL'
+        function script:Get-PnpDevice { [pscustomobject]@{ InstanceId = 'DISPLAY\X' } }
+        function script:Get-PnpDeviceProperty { [pscustomobject]@{ Data = $script:paiT } }
+        function script:Get-CimInstance { [pscustomobject]@{ Name = 'RTX'; CurrentHorizontalResolution = 3840 } }
+        $g = [pscustomobject]@{ Nome = 'RTX'; Id = 'PCI\NVIDIA' }
+        if ((Test-KMonitorNaDedicada $g.Id) -or -not (Test-KTelaFantasma $g)) { throw 'monitor que já saiu contou como ligado' }
+        $script:paiT = 'PCI\NVIDIA'; if (-not (Test-KMonitorNaDedicada $g.Id) -or (Test-KTelaFantasma $g)) { throw 'não viu o monitor ligado' }
+    } finally { Remove-Item function:Get-PnpDevice, function:Get-PnpDeviceProperty, function:Get-CimInstance }
+    'ok'
+}
 Test-Passo 'Potência Acer: perfis, ventoinhas e troca com o carregador (BIOS de mentira)' {
     # Nenhuma chamada chega na BIOS nem no Agendador
     $reais = @{}; foreach ($n in 'Test-KAcerPotencia', 'Register-KTrocaPotencia', 'Unregister-KTrocaPotencia', 'Test-KTrocaPotencia') { $reais[$n] = (Get-Item "function:$n").ScriptBlock }
@@ -539,7 +563,9 @@ Test-Passo 'Diagnóstico na tela: botões, resolver e animações' {
         if (-not $u.NavProgramas.IsChecked -or @($u.DgApps.ItemsSource).Count -ne 1) { throw 'não abriu Programas filtrado' }
         if (-not $script:KReconferir.ContainsKey('Bloatware')) { throw 'não marcou pra conferir na volta' }
         & $esperar 60; if ($u.PgProgramas.Children[1].Opacity -ge 1) { throw 'a tela não entrou animada' }
-        & $esperar 400; if ($u.PgProgramas.Children[1].Opacity -ne 1) { throw 'a tela não terminou de entrar' }
+        # Na bateria, em perfil econômico, os quadros atrasam: espera terminar, com teto de 3 s
+        for ($i = 0; $i -lt 15 -and $u.PgProgramas.Children[1].Opacity -ne 1; $i++) { & $esperar 200 }
+        if ($u.PgProgramas.Children[1].Opacity -ne 1) { throw 'a tela não terminou de entrar' }
         $u.NavDiagnostico.IsChecked = $true
         Update-KAchados @('Bloatware') @(Add-KSolucoes @((New-KAchado 'Programas' 'Brinde' OK 'Nenhum' -Id Bloatware)) 'Bloatware') 6>$null
         & $esperar 1500 { @($u.DgAchados.ItemsSource).Count -eq 1 }

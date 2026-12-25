@@ -89,6 +89,9 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
   Windows (evento 105 do Kernel-Power, ligar e acordar), com o comando escrito nela, sem arquivo solto rodando como SYSTEM.
 - Teste de consumo guiado (parado / vídeo / navegação, brilho fixo em 40%): W pela taxa do controlador (`root\wmi BatteryStatus.DischargeRate`)
   e comparação com a queda da carga restante pra detectar **medidor da bateria descalibrado** (% despenca com consumo normal).
+  O controlador pode congelar a leitura por até um minuto: aí vale a carga que saiu. O medidor RAPL separa processador do resto.
+  A tela fica ligada durante o teste, e fase de vídeo ou navegação em que ninguém mexeu no PC não conta.
+- Monitor na placa dedicada: pelo monitor presente cujo pai é a placa; a resolução do Win32_VideoController fica velha.
 
 ### 2.3 Debloat + tweaks — **entregue (v1, 19/11/2026)**
 - Níveis: Seguro / Recomendado / Agressivo + Preferência (nunca marcado por nível). OneDrive removido; Edge só silenciado.

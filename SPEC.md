@@ -105,7 +105,7 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
   WhatsApp **Beta** (Store 9NBDXK71NK08) é o padrão; o normal continua no catálogo. Categoria Inteligência artificial:
   ChatGPT (OpenAI.ChatGPT), Claude (Anthropic.Claude) e Gemini (Google.GeminiDesktop), todos de fonte oficial.
 - Listas com caixinha (Programas, Drivers): cada clique alterna só aquela linha; Shift marca o intervalo.
-- Ícone: o logo é vetorial, no `gui\MainWindow.xaml` (recurso `Logo`: janela, barra de tarefas e menu lateral);
+- Ícone: K de três pílulas (haste branca, braços azul e rosa-violeta) no fundo grafite. O logo é vetorial, no `gui\MainWindow.xaml` (recurso `Logo`: janela, barra de tarefas e menu lateral);
   `tools\New-KIcone.ps1` gera o `launcher\kbench.ico` a partir dele.
   Dá pra tirar qualquer pacote da lista (os padrão ficam ocultos e voltam em "Mostrar ocultos") e adicionar outro
   colando a linha do winget ou do Chocolatey: o K-Bench lê nome, descrição e site, sugere a categoria e deixa trocar.

@@ -35,17 +35,29 @@
             <GeometryDrawing.Geometry><RectangleGeometry Rect="2,2,252,252" RadiusX="54" RadiusY="54"/></GeometryDrawing.Geometry>
           </GeometryDrawing>
           <DrawingGroup>
-            <DrawingGroup.Transform><TranslateTransform X="-14"/></DrawingGroup.Transform>
-            <GeometryDrawing>
-              <GeometryDrawing.Brush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                  <GradientStop Color="#62DDF7" Offset="0"/>
-                  <GradientStop Color="#2E7BDA" Offset="1"/>
-                </LinearGradientBrush>
-              </GeometryDrawing.Brush>
-              <GeometryDrawing.Geometry><RectangleGeometry Rect="66,60,44,136" RadiusX="5" RadiusY="5"/></GeometryDrawing.Geometry>
+            <!-- K de três pílulas: haste branca e os braços nas cores das áreas (o azul fica por cima) -->
+            <DrawingGroup.Transform><TranslateTransform X="-4"/></DrawingGroup.Transform>
+            <GeometryDrawing Geometry="M 82,82 L 82,174">
+              <GeometryDrawing.Pen>
+                <Pen Thickness="42" StartLineCap="Round" EndLineCap="Round">
+                  <Pen.Brush><SolidColorBrush Color="White"/></Pen.Brush>
+                </Pen>
+              </GeometryDrawing.Pen>
             </GeometryDrawing>
-            <GeometryDrawing Brush="White" Geometry="M 116,104 L 160,60 L 208,60 L 144,124 L 216,196 L 170,196 L 116,142 Z"/>
+            <GeometryDrawing Geometry="M 142,134 L 178,174">
+              <GeometryDrawing.Pen>
+                <Pen Thickness="42" StartLineCap="Round" EndLineCap="Round">
+                  <Pen.Brush><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F0468F" Offset="0"/><GradientStop Color="#A855F7" Offset="1"/></LinearGradientBrush></Pen.Brush>
+                </Pen>
+              </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Geometry="M 136,126 L 178,82">
+              <GeometryDrawing.Pen>
+                <Pen Thickness="42" StartLineCap="Round" EndLineCap="Round">
+                  <Pen.Brush><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#62DDF7" Offset="0"/><GradientStop Color="#2E7BDA" Offset="1"/></LinearGradientBrush></Pen.Brush>
+                </Pen>
+              </GeometryDrawing.Pen>
+            </GeometryDrawing>
           </DrawingGroup>
         </DrawingGroup>
       </DrawingImage.Drawing>

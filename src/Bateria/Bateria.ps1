@@ -409,7 +409,7 @@ function Get-KDiagBateriaEnergia {
             $cs = $xml.BatteryReport.SystemInformation.ConnectedStandby -eq '1'
             $lim = if ($cs) { 2 } else { 1.2 }
             $st = if ($taxa -gt $lim * 2) { 'Critico' } elseif ($taxa -gt $lim) { 'Atencao' } else { 'OK' }
-            $rec = if ($st -ne 'OK') { 'Perda alta dormindo. Ative "hibernar depois de" na bateria e impeça a rede/USB de acordar o PC.' }
+            $rec = if ($st -ne 'OK') { 'Perda alta dormindo: algo mantém o PC acordado. Impeça a rede e a USB de acordar o PC.' }
             & $add (New-KAchado 'Suspensão' 'Perda dormindo (bateria)' $st ("{0}%/h em {1} suspensões ({2})" -f $taxa, $susp.Count, $(if ($cs) { 'Modern Standby' } else { 'S3 clássico' })) $rec)
         }
     } else {
@@ -445,18 +445,11 @@ function Get-KDiagBateriaEnergia {
             'Em notebook costuma causar desligamento incompleto, drivers em estado ruim após "desligar" e gasto escondido. Desative se houver problemas.')
     }
 
-    # 6. Plano de energia na bateria
+    # 6. Plano de energia na bateria. Tampa, suspender e hibernar são gosto de cada um: só mostra como está, sem recomendar
     $tampa = Get-KPowerSetting sub_buttons LIDACTION
     if ($tampa) {
         $acoes = @{ 0 = 'não faz nada'; 1 = 'suspende'; 2 = 'hiberna'; 3 = 'desliga' }
-        $st = if ($tampa.DC -eq 0) { 'Critico' } else { 'OK' }
-        $rec = if ($st -ne 'OK') { 'Fechar a tampa na bateria não faz nada: o notebook fica ligado na mochila, esquenta e descarrega.' }
-        if ($st -ne 'OK' -and (Get-KCorrecoesIgnoradas) -contains 'Tampa') {
-            $s15 = Get-KPowerSetting sub_sleep STANDBYIDLE
-            $st = if ($s15 -and $s15.DC -gt 0) { 'Info' } else { 'Atencao' }
-            $rec = if ($st -eq 'Info') { "Escolha sua. Com a tampa fechada e o PC parado, ele suspende sozinho em $([math]::Round($s15.DC / 60)) min na bateria." } else { 'Escolha sua, mas a suspensão automática na bateria está desligada: com a tampa fechada ele não dorme nunca. Ative "Suspender após 15 min".' }
-        }
-        & $add (New-KAchado 'Plano de energia' 'Fechar a tampa' $st "Na bateria: $($acoes[[int]$tampa.DC]) | Na tomada: $($acoes[[int]$tampa.AC])" $rec)
+        & $add (New-KAchado 'Plano de energia' 'Fechar a tampa' Info "Na bateria: $($acoes[[int]$tampa.DC]) | Na tomada: $($acoes[[int]$tampa.AC])")
     }
     $boost = Get-KPowerSetting sub_processor PERFBOOSTMODE
     if ($boost) {
@@ -481,9 +474,7 @@ function Get-KDiagBateriaEnergia {
     $hibOn = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -Name HibernateEnabled -ErrorAction SilentlyContinue).HibernateEnabled -eq 1
     if ($susp -and $hib) {
         $fmt = { param($s) if ($s -eq 0) { 'nunca' } else { "$([math]::Round($s / 60)) min" } }
-        $st = if ($susp.DC -eq 0 -or -not $hibOn -or $hib.DC -eq 0) { 'Atencao' } else { 'OK' }
-        $rec = if ($st -ne 'OK') { 'Na bateria, suspender após ~15-30 min e hibernar após ~1-2 h evita chegar com a bateria zerada.' }
-        & $add (New-KAchado 'Plano de energia' 'Suspender / hibernar (bateria)' $st "Suspender: $(& $fmt $susp.DC) | Hibernar: $(if ($hibOn) { & $fmt $hib.DC } else { 'hibernação desativada' })" $rec)
+        & $add (New-KAchado 'Plano de energia' 'Suspender / hibernar (bateria)' Info "Suspender: $(& $fmt $susp.DC) | Hibernar: $(if ($hibOn) { & $fmt $hib.DC } else { 'hibernação desativada' })")
     }
     $tela = Get-KPowerSetting sub_video VIDEOIDLE
     if ($tela -and ($tela.DC -eq 0 -or $tela.DC -gt 600)) {
@@ -668,9 +659,12 @@ function Get-KCorrecoesEnergia {
     )
 }
 
+# Gosto de cada um, não correção: nunca é recomendada, contada nem religada. Só muda se a pessoa ligar o interruptor.
+function Test-KPreferenciaEnergia([string]$Id) { $Id -in 'Tampa', 'Suspender', 'Hibernar' }
+
 # Em qual cenário a correção entra na tela
 function Get-KCenarioCorrecao([string]$Id) {
-    if ($Id -like 'Tomada*') { 'Tomada' } elseif ($Id -in 'FastStartup', 'Agentes', 'WakeRede', 'Servicos', 'GpuDorme', 'PotenciaAcer') { 'Geral' } else { 'Bateria' }
+    if (Test-KPreferenciaEnergia $Id) { 'Preferencia' } elseif ($Id -like 'Tomada*') { 'Tomada' } elseif ($Id -in 'FastStartup', 'Agentes', 'WakeRede', 'Servicos', 'GpuDorme', 'PotenciaAcer') { 'Geral' } else { 'Bateria' }
 }
 
 # O ajuste já está no alvo? $Valor = leitura atual (AC e DC). Quem já economiza (ou rende) mais que o alvo também serve.
@@ -776,6 +770,8 @@ function Get-KSituacaoCorrecoes {
         $aplicada = $estado.ContainsKey($c.Id)
         $situacao = if ($aplicada -and $precisa -and $c.Tipo -in 'servicos', 'agentes', 'gpudorme') { 'Incompleta' } elseif ($aplicada -and $precisa) { 'Não pegou' } elseif ($aplicada) { 'Aplicada pelo K-Bench' } elseif ($precisa) { 'Recomendada' } else { 'Já está OK' }
         if ($c.Id -eq 'Agentes' -and -not $aplicada -and -not $precisa -and -not (Get-KUltimaAnaliseEnergia)) { $situacao = 'Rode a Análise de 60 s' }
+        # Preferência mudada no Windows depois de ligada aqui: vale a escolha da pessoa, não é "não pegou"
+        if ($precisa -and (Test-KPreferenciaEnergia $c.Id)) { $situacao = 'Opcional'; $precisa = $false; $aplicada = $false }
         if ($situacao -eq 'Recomendada' -and $ignoradas -contains $c.Id) { $situacao = 'Ignorada'; $precisa = $false }
         # Peça que este PC não tem (vídeo Intel, por exemplo): só some se nenhum ajuste da correção existir aqui
         if (-not $aplicada -and -not $precisa -and $c.Tipo -eq 'power' -and -not @($c.Ajustes | Where-Object { Get-KPowerSetting $_.Sub $_.Set -Esquema $_.Esquema }).Count) { $situacao = 'Não se aplica' }
@@ -802,7 +798,7 @@ function Invoke-KCorrecaoEnergia {
     $reaplicar = $estado.ContainsKey($Id)
     if ($reaplicar -and -not (Test-KCorrecaoNecessaria $c)) { Write-KLog "$($c.Nome): já aplicada" Info; return }
 
-    # Ao reaplicar, mantém o "antes" original (é ele que o desfazer precisa)
+    # Ao reaplicar, mantém o "antes" original (é ele que o desfazer precisa). Na preferência, vale o que a pessoa tinha agora.
     $antes = @{ Data = (Get-Date).ToString('s') }; $falhou = @()
     try {
         switch ($c.Tipo) {
@@ -916,7 +912,7 @@ function Invoke-KCorrecaoEnergia {
                 if (-not ($antes.Servicos + $antes.Tarefas)) { throw 'nenhum serviço ou tarefa pra desativar' }
             }
         }
-        if ($reaplicar -and $c.Tipo -notin 'agentes', 'servicos', 'gpudorme') { $antes = $estado[$Id] }
+        if ($reaplicar -and $c.Tipo -notin 'agentes', 'servicos', 'gpudorme' -and -not (Test-KPreferenciaEnergia $Id)) { $antes = $estado[$Id] }
         $estado[$Id] = $antes
         Save-KEstadoEnergia $estado
         if ((Get-KCorrecoesIgnoradas) -contains $Id) { Set-KCorrecaoIgnorada $Id $false }

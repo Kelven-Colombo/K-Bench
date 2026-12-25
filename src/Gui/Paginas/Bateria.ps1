@@ -9,12 +9,12 @@ function Update-KListaEnergia {
     # Dois cenários e o que vale nos dois; em cada um, o que falta aplicar vem primeiro
     $falta = { $_.Recomendada -or $_.Situacao -in 'Não pegou', 'Incompleta' }
     $naTomada = [Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -ne 'Offline'
-    $grupos = @(@('Tomada', 'NA TOMADA: DESEMPENHO MÁXIMO', $naTomada), @('Bateria', 'NA BATERIA: ECONOMIA', (-not $naTomada)), @('Geral', 'NOS DOIS', $false))
+    $grupos = @(@('Tomada', 'NA TOMADA: DESEMPENHO MÁXIMO', $naTomada), @('Bateria', 'NA BATERIA: ECONOMIA', (-not $naTomada)), @('Geral', 'NOS DOIS', $false), @('Preferencia', 'PREFERÊNCIAS', $false))
     foreach ($g in $grupos) {
       $doGrupo = @($Situacoes | Where-Object { $_.Cenario -eq $g[0] -and $_.Situacao -ne 'Não se aplica' })
       if (-not $doGrupo) { continue }
       $pronto = @($doGrupo | Where-Object { -not (& $falta) -and $_.Situacao -notin 'Ignorada', 'Rode a Análise de 60 s', 'Recomendada' }).Count
-      $lista = Add-KGrupoEnergia $g[1] "$pronto de $($doGrupo.Count) prontos$(if ($g[2]) { '  ·  valendo agora' })"
+      $lista = Add-KGrupoEnergia $g[1] $(if ($g[0] -eq 'Preferencia') { 'só se você quiser, nada é ligado sozinho' } else { "$pronto de $($doGrupo.Count) prontos$(if ($g[2]) { '  ·  valendo agora' })" })
       $primeira = $true
       foreach ($s in @($doGrupo | Where-Object $falta) + @($doGrupo | Where-Object { -not (& $falta) })) {
         $etq, $cor = switch ($s.Situacao) {
@@ -23,8 +23,9 @@ function Update-KListaEnergia {
             'Aplicada pelo K-Bench' { 'Aplicada', 'Ok' }
             'Recomendada'           { if ($s.Recomendada) { 'Recomendada', 'Atencao' } else { 'Opcional', 'Neutro' } }
             'Rode a Análise de 60 s' { 'Rode a Análise de 60 s', 'Neutro' }
+            'Opcional'              { 'Opcional', 'Neutro' }
             'Ignorada'              { 'Desligada por você', 'Neutro' }
-            default                 { 'Já está OK', 'Neutro' }
+            default                 { $(if ($g[0] -eq 'Preferencia') { 'Já é assim no Windows' } else { 'Já está OK' }), 'Neutro' }
         }
         $l = New-KLinhaInterruptor $s.Nome $s.Descricao $s ($s.Aplicada -or $s.Recomendada) $etq $cor $primeira -TextoLigar 'Vai aplicar' -TextoDesligar $(if ($s.Aplicada) { 'Vai desfazer' } else { 'Deixar de recomendar' })
         $primeira = $false

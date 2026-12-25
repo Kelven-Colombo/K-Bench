@@ -468,6 +468,19 @@ Test-Passo 'Cenários de energia: aplica nos dois e desfaz (plano de mentira)' {
         if ((& $foto) -ne $antes -or $script:modoT.AC -or $script:modoT.DC -or $script:estadoT.Count) { throw 'o desfazer não voltou tudo' }
         $script:travado = 'ASPM'; Invoke-KCorrecaoEnergia 'TomadaPlaca' 6>$null
         if (-not (Test-KCorrecaoNecessaria (Get-KCorrecoesEnergia | Where-Object Id -eq 'TomadaPlaca'))) { throw 'não percebeu o ajuste que não pegou' }
+        # Suspender, hibernar e tampa: nunca recomendadas, nem quando a pessoa desliga depois de ter ligado aqui
+        $script:travado = ''; [void](Test-KCorrecaoNecessaria (Get-KCorrecoesEnergia | Where-Object Id -eq 'Suspender'))
+        $script:planoT['|STANDBYIDLE'].DC = 0; Invoke-KCorrecaoEnergia 'Suspender' 6>$null
+        if ($script:planoT['|STANDBYIDLE'].DC -ne 900) { throw 'ligar a preferência não funcionou' }
+        $script:planoT['|STANDBYIDLE'].DC = 7200
+        foreach ($i in 'Suspender', 'Hibernar', 'Tampa') {
+            $x = Get-KSituacaoCorrecoes | Where-Object Id -eq $i
+            if ($x.Recomendada -or $x.Cenario -ne 'Preferencia' -or $x.Situacao -in 'Recomendada', 'Não pegou') { throw "$i continua recomendada ($($x.Situacao))" }
+        }
+        $x = Get-KSituacaoCorrecoes | Where-Object Id -eq 'Suspender'
+        if ($x.Situacao -ne 'Opcional' -or $x.Aplicada) { throw 'o interruptor seria religado sozinho' }
+        Invoke-KCorrecaoEnergia 'Suspender' 6>$null; Undo-KCorrecaoEnergia 'Suspender' 6>$null
+        if ($script:planoT['|STANDBYIDLE'].DC -ne 7200) { throw 'desfazer não voltou pra escolha da pessoa' }
     } finally { foreach ($n in $reais.Keys) { Set-Item "function:script:$n" $reais[$n] } }
     if ((Select-KExeEnergia 'O processo C:\Users\Zé\Downloads\Outro App.exe (ID do processo:16632) redefiniu o esquema') -ne 'C:\Users\Zé\Downloads\Outro App.exe') { throw 'não leu o programa que mudou a energia' }
     if (Select-KExeEnergia "The process $env:SystemRoot\System32\powercfg.exe (process ID:1) reset policy") { throw 'o próprio Windows não conta' }

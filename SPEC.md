@@ -64,10 +64,12 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
   ação da tampa, turbo/EPP/modo de energia na bateria, dispositivos e origens de ativação,
   GPU dedicada (estado D0/D3 + processos segurando ela), serviços que gastam à toa, CPU em repouso.
 - Correções com desfazer (valor anterior em `C:\ProgramData\K-Bench\estado\energia.json`):
-  tampa suspende, Inicialização Rápida, turbo desligado na bateria, EPP 70, modo "Melhor eficiência",
-  tela apaga em 5 min, hibernar após 1 h, suspender após 15 min, timers de ativação, PCIe/USB, Wake-on-LAN,
+  Inicialização Rápida, turbo desligado na bateria, EPP 70, modo "Melhor eficiência",
+  tela apaga em 5 min, timers de ativação, PCIe/USB, Wake-on-LAN,
   serviços Intel (PresentMon manual, Energy Server desativado), agentes de fabricante que pedem timer de 1 ms
   (detectados na Análise de 60 s e mapeados pra serviço/tarefa de logon).
+- **Preferências** (`Test-KPreferenciaEnergia`): tampa suspende, suspender após 15 min e hibernar após 1 h. O dono não gosta delas como
+  correção: nunca são recomendadas, contadas nem religadas, e o diagnóstico só mostra como estão. Só mudam se a pessoa ligar.
 - **Dois cenários** (`Get-KCenarioCorrecao`): *Na tomada* (modo Melhor desempenho; turbo agressivo, EPP 0, nenhum núcleo
   estacionado, resfriamento ativo; PCIe, Wi-Fi e vídeo Intel sem economia), *Na bateria* (as de cima, mais vídeo Intel, Wi-Fi e
   Economia de energia em 30%) e *Nos dois*. Ficam nos valores AC e DC do plano: quem troca é o Windows, na hora em que o

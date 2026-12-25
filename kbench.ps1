@@ -43,6 +43,7 @@ param(
     [switch]$SoEstaConta,
     [ValidateSet('Ligar','Desligar')][string]$Limite80,
     [ValidateSet('Iniciar','Encerrar')][string]$Calibrar,
+    [ValidateSet('Ler','Eco','Silencioso','Equilibrado','Desempenho','Turbo')][string]$PerfilAcer,
     [ValidateSet('Basico','MC','Tecnico','Dev','Runtimes')][string]$Preset,
     [string[]]$Instalar,
     [string[]]$Desinstalar,
@@ -97,7 +98,7 @@ if (-not (Test-KAdmin)) {
 }
 
 # ── GUI ────────────────────────────────────────────────────────
-$temAcao = $Manutencao -or $Diagnostico -or $Reparo -or $ListarReparos -or $Bateria -or $CorrecaoEnergia -or $DesfazerEnergia -or $TesteConsumo -or $Limite80 -or $Calibrar -or $Otimizar -or $Tweaks -or $DesfazerTweaks -or $ListarTweaks -or
+$temAcao = $Manutencao -or $Diagnostico -or $Reparo -or $ListarReparos -or $Bateria -or $CorrecaoEnergia -or $DesfazerEnergia -or $TesteConsumo -or $Limite80 -or $Calibrar -or $PerfilAcer -or $Otimizar -or $Tweaks -or $DesfazerTweaks -or $ListarTweaks -or
             $Preset -or $Instalar -or $Desinstalar -or $AtualizarProgramas -or $ListarProgramas -or $ListarInstalados -or $DesinstalarCompleto -or $Perfil -or $ListarPerfis -or $ProcurarImpressoras -or
             $Drivers -or $AtualizarDrivers -or $BackupDrivers -or $RestaurarDrivers -or $LimparDrivers -or $Limpar -or $AnalisarLimpeza -or $Dns
 if (-not $temAcao) {
@@ -201,6 +202,7 @@ if ($DesinstalarCompleto) {
 if ($AtualizarProgramas) { Write-KLog 'Atualizar programas' Titulo; Update-KProgramas }
 
 if ($Limite80) { Set-KLimiteCarga ($Limite80 -eq 'Ligar') | Out-Null }
+if ($PerfilAcer -eq 'Ler') { Get-KPotenciaAcer | Format-List } elseif ($PerfilAcer) { Set-KPerfilAcer $PerfilAcer | Out-Null }
 if ($Calibrar -eq 'Iniciar') { Start-KCalibracaoBateria | Out-Null }
 if ($Calibrar -eq 'Encerrar') { Stop-KCalibracaoBateria | Out-Null }
 

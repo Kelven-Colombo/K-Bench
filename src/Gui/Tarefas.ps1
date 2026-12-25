@@ -238,6 +238,7 @@ function Update-KGui {
             'Console' { $vivo.Add($(if ($tag) { "$tag   $($item.Texto.TrimStart())" } else { $item.Texto })) }   # saída crua dos programas: só no terminal
             default {
                 [void]$sb.AppendLine($item.Texto)
+                Add-KContagemLog $item.Nivel
                 $arq.Add($item.Texto)
                 $vivo.Add($(if ($tag -and $item.Texto.Trim()) { $tag + $item.Texto.TrimStart() } else { $item.Texto }))
             }

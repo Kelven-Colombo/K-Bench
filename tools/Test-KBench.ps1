@@ -363,6 +363,92 @@ Test-Passo 'Situação das correções de energia' {
     if ($s.Count -ne @(Get-KCorrecoesEnergia).Count) { throw 'contagem não bate' }
     "$(@($s | Where-Object Recomendada).Count) recomendada(s) de $($s.Count)"
 }
+Test-Passo 'Potência Acer: perfis, ventoinhas e troca com o carregador (BIOS de mentira)' {
+    # Nenhuma chamada chega na BIOS nem no Agendador
+    $reais = @{}; foreach ($n in 'Test-KAcerPotencia', 'Register-KTrocaPotencia', 'Unregister-KTrocaPotencia', 'Test-KTrocaPotencia') { $reais[$n] = (Get-Item "function:$n").ScriptBlock }
+    $script:bios = @{ Perfil = [uint64]1; Vent = [uint64]0x410009; Ac = $true; Recusa = @(); Gravou = 0 }; $script:tarefaT = $false; $script:KAcerGaming = $null
+    function script:Test-KAcerPotencia { $true }
+    function script:Register-KTrocaPotencia { $script:tarefaT = $true }
+    function script:Unregister-KTrocaPotencia { $script:tarefaT = $false }
+    function script:Test-KTrocaPotencia { $script:tarefaT }
+    function script:Get-CimInstance { param($Namespace, $ClassName, $ErrorAction) if ($ClassName -eq 'BatteryStatus') { [pscustomobject]@{ PowerOnline = $script:bios.Ac } } else { [pscustomobject]@{ Classe = $ClassName } } }
+    function script:Invoke-CimMethod {
+        param($InputObject, $MethodName, $Arguments, $ErrorAction)
+        $v = $Arguments.gmInput; $b = $script:bios
+        if ($MethodName -like 'Set*') { if ($v -isnot [uint64]) { throw 'tipo errado' }; $b.Gravou++ } elseif ($v -isnot [uint32]) { throw 'tipo errado' }
+        $r = switch ($MethodName) {
+            'GetGamingMiscSetting' { if ($v -ne 0x0B) { 1 } else { $b.Perfil -shl 8 } }
+            'SetGamingMiscSetting' { $p = ($v -shr 8) -band 0xFF; if (($v -band 0xFF) -ne 0x0B -or $b.Recusa -contains $p) { 1 } else { $b.Perfil = $p; 0 } }
+            'SetGamingFanBehavior' { $b.Vent = $v; 0 }
+            'GetGamingFanBehavior' { if ($v -eq 1) { (($b.Vent -shr 16) -band 3) -shl 8 } else { (($b.Vent -shr 22) -band 3) -shl 14 } }
+            'GetGamingSysInfo'     { switch ($v -shr 8) { 1 { 61 -shl 8 } 10 { 50 -shl 8 } 2 { 2480 -shl 8 } 6 { 2210 -shl 8 } } }
+        }
+        [pscustomobject]@{ gmOutput = [uint64]$r }
+    }
+    try {
+        $s = Get-KPotenciaAcer
+        if ($s.Perfil -ne 'Equilibrado' -or $s.Ventoinhas -ne 'Auto' -or $s.TempCpu -ne 61 -or $s.TempGpu -ne 50 -or $s.RpmCpu -ne 2480 -or $s.RpmGpu -ne 2210) { throw "leitura: $s" }
+        foreach ($p in Get-KPerfisAcer) { if (-not (Set-KPerfilAcer $p.Id 6>$null) -or $script:bios.Perfil -ne $p.Valor) { throw "perfil $($p.Id)" } }
+        if (-not (Set-KVentoinhasAcer Max 6>$null) -or $script:bios.Vent -ne 0x820009) { throw 'ventoinhas no máximo' }
+        # Troca: tomada = Desempenho; bateria = Econômico e ventoinhas automáticas; recusou o Econômico = Equilibrado
+        $script:bios.Perfil = [uint64]0
+        if ((Enable-KTrocaPotencia 6>$null) -ne 'Silencioso' -or $script:bios.Perfil -ne 4 -or -not $script:tarefaT) { throw 'troca na tomada' }
+        $cmd = [scriptblock]::Create((Get-KComandoPotenciaAcer))
+        $script:bios.Ac = $false; & $cmd; if ($script:bios.Perfil -ne 6 -or $script:bios.Vent -ne 0x410009) { throw 'troca na bateria' }
+        $script:bios.Recusa = @(6); $script:bios.Perfil = [uint64]4; & $cmd; if ($script:bios.Perfil -ne 1) { throw 'plano B na bateria' }
+        if (Set-KPerfilAcer Eco 6>$null) { throw 'não percebeu a recusa da BIOS' }
+        # Perfil desconhecido: não grava nada
+        $script:bios.Perfil = [uint64]9; $n = $script:bios.Gravou
+        if ((Set-KPerfilAcer Turbo 6>$null) -or (Set-KVentoinhasAcer Max 6>$null) -or $script:bios.Gravou -ne $n) { throw 'gravou sem conhecer o perfil' }
+    } finally {
+        Remove-Item function:Get-CimInstance, function:Invoke-CimMethod; $script:KAcerGaming = $null
+        foreach ($n in $reais.Keys) { Set-Item "function:script:$n" $reais[$n] }
+    }
+    # A tarefa: XML bem formado, comando intacto e aceito pelo Agendador (só validação, não registra)
+    $x = Get-KXmlPotenciaAcer; $arg = ([xml]$x).Task.Actions.Exec.Arguments
+    if ($arg -notlike "*$([Management.Automation.WildcardPattern]::Escape((Get-KComandoPotenciaAcer)))*" -or (Get-KComandoPotenciaAcer).Contains('"')) { throw 'comando da tarefa' }
+    $ag = New-Object -ComObject Schedule.Service; $ag.Connect(); [void]$ag.GetFolder('\').RegisterTask('K-Bench teste', $x, 1, $null, $null, 5)
+    foreach ($m in 'Nitro ANV15-51', 'Predator PHN16-72') { if ($m -notmatch (Get-KModelosAcerPotencia)) { throw $m } }
+    foreach ($m in 'Aspire A515-54', 'Nitro ANV15-52', 'Nitro ANV15-510') { if ($m -match (Get-KModelosAcerPotencia)) { throw "$m não é da lista" } }
+    # No segundo plano da tela só existem as funções: a trava de modelo e o nome da tarefa têm que valer lá também
+    $ps = New-KPowerShell { [pscustomobject]@{ Aceita = 'Aspire A515-54' -match (Get-KModelosAcerPotencia); Trava = Test-KAcerPotencia; Nome = Get-KNomeTarefaPotencia; Xml = Get-KXmlPotenciaAcer } } @{} $true
+    $h = $ps.BeginInvoke(); if (-not $h.AsyncWaitHandle.WaitOne(20000)) { throw 'segundo plano não respondeu' }
+    $f = @($ps.EndInvoke($h))[-1]; $ps.Dispose()
+    if ($f.Aceita -or $f.Trava -ne (Test-KAcerPotencia) -or -not $f.Nome -or $f.Xml -ne $x) { throw 'no segundo plano a trava ou a tarefa mudam' }
+    'cinco perfis, duas fontes, recusa, desconhecido e segundo plano'
+}
+Test-Passo 'Cenários de energia: aplica nos dois e desfaz (plano de mentira)' {
+    # Tudo na memória: nem o plano nem o estado de verdade são tocados
+    $reais = @{}; foreach ($n in 'Get-KPowerSetting', 'Set-KPowerSetting', 'Get-KOverlayEnergia', 'Set-KOverlayEnergia', 'Get-KEstadoEnergia', 'Save-KEstadoEnergia', 'Get-KCorrecoesIgnoradas') { $reais[$n] = (Get-Item "function:$n").ScriptBlock }
+    $script:planoT = @{}; $script:estadoT = @{}; $script:modoT = @{ AC = ''; DC = '' }; $script:travado = ''
+    function script:Get-KPowerSetting { param($Sub, $Set, $Esquema) if ($Set -eq 'INTEL') { return }; $k = "$Esquema|$Set"; if (-not $script:planoT[$k]) { $script:planoT[$k] = @{ AC = 33; DC = 1 } }; [pscustomobject]$script:planoT[$k] }
+    function script:Set-KPowerSetting { param($Sub, $Set, $AC, $DC, $Esquema) if ($Set -eq $script:travado) { return }; $k = "$Esquema|$Set"; if ($null -ne $AC) { $script:planoT[$k].AC = $AC }; if ($null -ne $DC) { $script:planoT[$k].DC = $DC } }
+    function script:Get-KOverlayEnergia { [pscustomobject]$script:modoT }
+    function script:Set-KOverlayEnergia($Fonte, $Guid) { $script:modoT[$Fonte] = $Guid }
+    function script:Get-KEstadoEnergia { $h = @{}; if ($script:estadoT.Count) { ($script:estadoT | ConvertTo-Json -Depth 6 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $h[$_.Name] = $_.Value } }; $h }
+    function script:Save-KEstadoEnergia($Estado) { $script:estadoT = $Estado }
+    function script:Get-KCorrecoesIgnoradas { }
+    try {
+        $max = Get-KGuidDesempenho
+        $ids = 'TomadaModo', 'TomadaCpu', 'TomadaPlaca', 'ModoEficiencia', 'VideoWifi', 'Epp', 'Turbo'
+        foreach ($c in Get-KCorrecoesEnergia | Where-Object { $_.Id -in $ids }) { [void](Test-KCorrecaoNecessaria $c) }   # preenche o plano com os valores de partida
+        $foto = { ($script:planoT.Keys | Sort-Object | ForEach-Object { "$_=$($script:planoT[$_].AC)/$($script:planoT[$_].DC)" }) -join ';' }
+        $antes = & $foto
+        foreach ($i in $ids) { Invoke-KCorrecaoEnergia $i 6>$null }
+        if ($script:planoT["$max|PERFEPP"].AC -ne 0 -or $script:planoT['|PERFEPP'].AC -ne 0) { throw 'EPP da tomada precisa ir no plano e no modo de energia' }
+        if ($script:planoT['|PERFEPP'].DC -ne 70 -or $script:planoT['|PERFBOOSTMODE'].DC -ne 0 -or $script:planoT['|PERFBOOSTMODE'].AC -ne 2) { throw 'um cenário mexeu no outro' }
+        if ($script:planoT['|ASPM'].DC -ne 1 -or $script:planoT['|ASPM'].AC -ne 0) { throw 'PCIe: a tomada mexeu na bateria' }
+        if ($script:modoT.AC -ne $max -or $script:modoT.DC -ne (Get-KGuidEficiencia)) { throw 'modo de energia' }
+        foreach ($c in Get-KCorrecoesEnergia | Where-Object { $_.Id -in $ids }) { if (Test-KCorrecaoNecessaria $c) { throw "$($c.Id): ainda aparece como necessária" } }
+        foreach ($i in $ids) { Undo-KCorrecaoEnergia $i 6>$null }
+        if ((& $foto) -ne $antes -or $script:modoT.AC -or $script:modoT.DC -or $script:estadoT.Count) { throw 'o desfazer não voltou tudo' }
+        $script:travado = 'ASPM'; Invoke-KCorrecaoEnergia 'TomadaPlaca' 6>$null
+        if (-not (Test-KCorrecaoNecessaria (Get-KCorrecoesEnergia | Where-Object Id -eq 'TomadaPlaca'))) { throw 'não percebeu o ajuste que não pegou' }
+    } finally { foreach ($n in $reais.Keys) { Set-Item "function:script:$n" $reais[$n] } }
+    if ((Select-KExeEnergia 'O processo C:\Users\Zé\Downloads\Outro App.exe (ID do processo:16632) redefiniu o esquema') -ne 'C:\Users\Zé\Downloads\Outro App.exe') { throw 'não leu o programa que mudou a energia' }
+    if (Select-KExeEnergia "The process $env:SystemRoot\System32\powercfg.exe (process ID:1) reset policy") { throw 'o próprio Windows não conta' }
+    'ida e volta em 7 correções'
+}
 Use-Grupo 'Build'
 Test-Passo 'Build' { & (Join-Path $raiz 'build.ps1') -Saida (Join-Path $Saida 'kbench.ps1') 6>$null; 'dist gerado' }
 
@@ -467,6 +553,82 @@ Test-Passo 'Diagnóstico na tela: botões, resolver e animações' {
     } finally { $janela.Close(); . (Join-Path $raiz 'src\Gui\Animacoes.ps1'); Stop-KTarefas; $script:KPool = $null; $script:KApps = $null; $script:KAppsLista = $null; $script:KAchados = $null }
     'filtrou, conferiu na volta e atualizou os contadores'
 }
+Test-Passo 'Tela apertada: nada some nem é cortado' {
+    $antes = $script:KSemAnimacao; $script:KSemAnimacao = $true
+    $janela = New-KJanela; $u = $script:KUi
+    # Todos os controles visíveis de uma parte da janela, sem entrar nas linhas das tabelas
+    $achar = {
+        param($Raiz)
+        $lista = New-Object System.Collections.Generic.List[object]
+        $fila = New-Object System.Collections.Generic.Queue[object]; $fila.Enqueue(@($Raiz, $null))
+        while ($fila.Count) {
+            $n, $rolagem = $fila.Dequeue()
+            if ($n -is [Windows.UIElement] -and $n.Visibility -ne 'Visible') { continue }
+            $lista.Add([pscustomobject]@{ E = $n; Rolagem = $rolagem })
+            if ($n -is [Windows.Controls.DataGrid] -or $n -is [Windows.Controls.TextBox] -or $n -is [Windows.Controls.Primitives.ButtonBase]) { continue }
+            if ($n -is [Windows.Controls.ScrollViewer]) { $rolagem = $n }
+            for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($n); $i++) { $fila.Enqueue(@([Windows.Media.VisualTreeHelper]::GetChild($n, $i), $rolagem)) }
+        }
+        $lista
+    }
+    $janela.WindowStartupLocation = 'Manual'; $janela.Left = -5000; $janela.ShowInTaskbar = $false; $janela.ShowActivated = $false
+    $janela.MinWidth = 0; $janela.MinHeight = 0
+    $janela.Show()
+    $ruins = New-Object System.Collections.Generic.List[string]; $vistas = 0
+    try {
+        Update-KListaEnergia @(1..12 | ForEach-Object { [pscustomobject]@{ Id = "T$_"; Nome = "Correção $_"; Descricao = 'Texto de exemplo com um tamanho parecido com o das correções de verdade, pra ocupar duas linhas.'; Situacao = 'Recomendada'; Recomendada = $true; Aplicada = $false; Cenario = $(if ($_ -le 3) { 'Tomada' } else { 'Bateria' }) } })
+        if ($u.RbBatCorrecoes.Content -ne 'Correções (12)') { throw 'a aba não conta as correções' }
+        $u.PnlBateriaAcer.Visibility = 'Visible'
+        Update-KCartaoPotenciaAcer ([pscustomobject]@{ Perfil = 'Desempenho'; Ventoinhas = 'Auto'; TempCpu = 88; TempGpu = 79; RpmCpu = 5480; RpmGpu = 5210 }) $true
+        if (-not $u.RbPotDesempenho.IsChecked -or $u.RbPotTurbo.IsChecked) { throw 'perfil errado no cartão da Acer' }
+        Update-KCartaoPotenciaAcer ([pscustomobject]@{ Perfil = 'Desempenho'; Ventoinhas = 'Auto' }) $true 'Turbo'
+        if ($u.RbPotTurbo.IsEnabled -or -not $u.RbPotEco.IsEnabled -or -not $u.RbPotDesempenho.IsChecked) { throw 'perfil recusado pela BIOS continua clicável' }
+        $u.BtnTarefas.Content = '3 tarefas (1 na fila)'; $u.BtnTarefas.Visibility = 'Visible'; $u.PbOcupado.Visibility = 'Visible'; $u.TxtPct.Visibility = 'Visible'
+        if ((Test-KLogArrastado 150.4) -or -not (Test-KLogArrastado 200)) { throw 'altura arredondada pela escala contou como log arrastado' }
+        # menor janela, a tela de 1920x1080 em 150% e o meio-termo; com o log aberto e fechado
+        foreach ($t in @(980, 620), @(1280, 720), @(1200, 800)) {
+            $janela.Width = $t[0]; $janela.Height = $t[1]
+            foreach ($log in $false, $true) {
+                Set-KLogAberto $log; if (-not $log) { $script:KLogAvisos = 12; $script:KLogErros = 3; Update-KBotaoLog }   # botão no tamanho maior
+                foreach ($nav in $script:KPaginas.Keys) {
+                    $u[$nav].IsChecked = $true
+                    foreach ($aba in $(if ($nav -eq 'NavBateria') { 'RbBatAchados', 'RbBatCorrecoes', 'RbBatTestes' } else { '' })) {
+                        if ($aba) { $u[$aba].IsChecked = $true }
+                        $janela.UpdateLayout(); $vistas++
+                        $onde = "$nav $aba $($t -join 'x')$(if ($log) { ' com log' })"
+                        $pg = $u[$script:KPaginas[$nav]]
+                        $area = New-Object Windows.Rect 0, 0, $pg.ActualWidth, $pg.ActualHeight
+                        $corte = [Windows.Controls.Primitives.LayoutInformation]::GetLayoutClip($pg)
+                        if ($corte) { $ruins.Add("${onde}: a página não cabe") }
+                        $listas = 0
+                        foreach ($c in & $achar $pg) {
+                            $e = $c.E
+                            $lista = $e -is [Windows.Controls.DataGrid] -or ($e -is [Windows.Controls.ScrollViewer] -and -not $c.Rolagem)
+                            if ($lista) { $listas++; $min = if ($log) { 80 } else { 200 }; if ($e.ActualHeight -lt $min) { $ruins.Add("${onde}: $($e.Name) com $([int]$e.ActualHeight) de altura") } }
+                            if (-not $lista -and $e -isnot [Windows.Controls.Primitives.ButtonBase] -and $e -isnot [Windows.Controls.TextBox]) { continue }
+                            if (-not $e.Name) { continue }
+                            $r = $e.TransformToAncestor($pg).TransformBounds((New-Object Windows.Rect 0, 0, $e.ActualWidth, $e.ActualHeight))
+                            $fora = $r.Left -lt -1 -or $r.Right -gt $area.Right + 1 -or (-not $c.Rolagem -and ($r.Top -lt -1 -or $r.Bottom -gt $area.Bottom + 1))
+                            if ($fora -or ($e.DesiredSize.Width -gt 0 -and $e.ActualWidth -lt 20)) { $ruins.Add("${onde}: $($e.Name) cortado") }
+                        }
+                        if (-not $listas) { $ruins.Add("${onde}: sem área que role") }
+                    }
+                }
+                foreach ($nav in $script:KPaginas.Keys) {
+                    $r = $u[$nav].TransformToAncestor($janela.Content).TransformBounds((New-Object Windows.Rect 0, 0, $u[$nav].ActualWidth, $u[$nav].ActualHeight))
+                    if ($u[$nav].ActualHeight -lt 27 -or $r.Bottom -gt $u.BtnTema.TransformToAncestor($janela.Content).Transform((New-Object Windows.Point 0, 0)).Y + 1) { $ruins.Add("menu $($t -join 'x'): $nav espremido ou coberto") }
+                }
+                if ($u.TxtStatus.ActualWidth -lt 60) { $ruins.Add("barra de baixo $($t -join 'x'): status com $([int]$u.TxtStatus.ActualWidth)") }
+            }
+        }
+        # recolhido, o botão avisa o que chegou; aberto, zera
+        Set-KLogAberto $true; Set-KLogAberto $false; Add-KContagemLog Aviso; Add-KContagemLog Erro; Add-KContagemLog Info
+        if ($u.BtnLog.Content -ne 'Ver log  ·  1 erro' -or $u.BtnLog.ToolTip -notmatch '1 erro, 1 aviso') { throw "botão do log: $($u.BtnLog.Content)" }
+        Set-KLogAberto $true; if ($u.BtnLog.Content -ne 'Esconder log') { throw 'o log não zerou ao abrir' }
+    } finally { $janela.Close(); $script:KSemAnimacao = $antes }
+    if ($ruins.Count) { throw "$($ruins.Count): $(($ruins | Select-Object -First 12) -join ' | ')" }
+    "$vistas telas em 3 tamanhos, com o log aberto e fechado"
+}
 Test-Passo 'Janela com as listas: busca de ajustes e de pacotes' {
     $janela = New-KJanela
     $s = @(Get-KSituacaoTweaks)
@@ -548,8 +710,8 @@ Use-Grupo 'Energia'
 Test-Passo 'Plano de energia: API igual ao powercfg' {
     $n = 0
     foreach ($a in Get-KCorrecoesEnergia | Where-Object Tipo -eq 'power' | ForEach-Object { $_.Ajustes }) {
-        $v = Get-KPowerSetting $a.Sub $a.Set
-        $h = @([regex]::Matches((powercfg.exe /qh scheme_current $a.Sub $a.Set 2>$null | Out-String), '0x([0-9a-fA-F]{8})') | ForEach-Object { [Convert]::ToInt64($_.Groups[1].Value, 16) })
+        $v = Get-KPowerSetting $a.Sub $a.Set -Esquema $a.Esquema
+        $h = @([regex]::Matches((powercfg.exe /qh $(if ($a.Esquema) { $a.Esquema } else { 'scheme_current' }) "$(Get-KGuidEnergia $a.Sub)" "$(Get-KGuidEnergia $a.Set)" 2>$null | Out-String), '0x([0-9a-fA-F]{8})') | ForEach-Object { [Convert]::ToInt64($_.Groups[1].Value, 16) })
         if ($h.Count -lt 2) { continue }   # este PC não tem o ajuste
         if ($v.AC -ne $h[-2] -or $v.DC -ne $h[-1]) { throw "$($a.Set): API $($v.AC)/$($v.DC), powercfg $($h[-2])/$($h[-1])" }
         $n++

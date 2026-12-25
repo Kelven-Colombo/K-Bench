@@ -122,12 +122,12 @@ function Invoke-KSolucao {
         'VerificarDisco' {
             Test-KSistemaArquivos
             $r.Feito = $true
-            $r.Nota = 'Volume do Windows verificado; o resultado está no log abaixo. Os erros antigos continuam contando por 30 dias.'
+            $r.Nota = 'Volume do Windows verificado; o resultado está em Ver log. Os erros antigos continuam contando por 30 dias.'
         }
         'RepararWindows' {
             Invoke-KManutencao -Modo Completa -Etapas 'PontoRestauracao', 'Dism', 'Sfc'
             $r.Feito = $true
-            $r.Nota = 'Reparo executado; o resultado está no log abaixo. O índice leva alguns dias pra subir.'
+            $r.Nota = 'Reparo executado; o resultado está em Ver log. O índice leva alguns dias pra subir.'
         }
         default { Write-KLog "Solução desconhecida: $Acao" Erro }
     }

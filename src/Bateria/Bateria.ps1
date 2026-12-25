@@ -14,40 +14,49 @@ function Get-KGuidEnergia([string]$Nome) {
             sub_video = '7516b95f-f776-4464-8c53-06167f40cc99'; VIDEOIDLE = '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'
             sub_sleep = '238c9fa8-0aad-41ed-83f4-97be242c8f20'; HIBERNATEIDLE = '9d7815a6-7ee4-497e-8888-515a05f02364'
             STANDBYIDLE = '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'; RTCWAKE = 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d'
-            sub_pciexpress = '501a4d13-42af-4429-9fd1-a8218c268e20'; ASPM = 'ee12f906-d277-404b-b6da-e5fa1a576df5' }
+            sub_pciexpress = '501a4d13-42af-4429-9fd1-a8218c268e20'; ASPM = 'ee12f906-d277-404b-b6da-e5fa1a576df5'
+            CPMINCORES = '0cc5b647-c1df-4637-891a-dec35c318583'; SYSCOOLPOL = '94d3a615-a899-4ac5-ae2b-e4d8f634367f'
+            sub_energysaver = 'de830923-a562-41af-a086-e3a2c6bad2da'; ESBATTTHRESHOLD = 'e69653ca-cf7f-4f05-aa73-cb833fa90ad4'
+            sub_wifi = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'; WIFI = '12bbebe6-58d6-4636-95bb-3217ef867c1a'
+            sub_intel = '44f3beca-a7c0-460e-9df2-bb8b99e0cba6'; INTEL = '3619c3f2-afb2-4afc-b0e9-e7fef372de36' }
     $g = $m[$Nome]
     if ($g) { [guid]$g } elseif ($Nome -match '^[0-9a-f-]{36}$') { [guid]$Nome }
 }
 
 # Sem a API: powercfg /qh imprime o valor atual AC e DC como os dois últimos "0x..." da saída
+# -Esquema: GUID de um modo de energia ("Melhor desempenho"...). Com um modo ligado, o Windows usa o valor dele por cima do
+# plano: o EPP do plano, sozinho, não tem efeito.
 function Get-KPowerSetting {
-    param([Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Set)
+    param([Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Set, [string]$Esquema)
     $gs = Get-KGuidEnergia $Sub; $gv = Get-KGuidEnergia $Set
     if ($gs -and $gv -and (Initialize-KPowrProf)) {
         $plano = [guid]::Empty; $ac = [uint32]0; $dc = [uint32]0
-        if ([KBench.PowrProf]::PlanoAtivo([ref]$plano)) {
+        if ($Esquema) { $plano = [guid]$Esquema }
+        if ($Esquema -or [KBench.PowrProf]::PlanoAtivo([ref]$plano)) {
             if ([KBench.PowrProf]::PowerReadACValueIndex([IntPtr]::Zero, [ref]$plano, [ref]$gs, [ref]$gv, [ref]$ac) -eq 0 -and
                 [KBench.PowrProf]::PowerReadDCValueIndex([IntPtr]::Zero, [ref]$plano, [ref]$gs, [ref]$gv, [ref]$dc) -eq 0) {
                 return [pscustomobject]@{ AC = [int64]$ac; DC = [int64]$dc }
             }
         }
     }
-    $txt = powercfg.exe /qh scheme_current $Sub $Set 2>$null | Out-String
+    $txt = powercfg.exe /qh $(if ($Esquema) { $Esquema } else { 'scheme_current' }) "$(Get-KGuidEnergia $Sub)" "$(Get-KGuidEnergia $Set)" 2>$null | Out-String
     $hex = @([regex]::Matches($txt, '0x([0-9a-fA-F]{8})') | ForEach-Object { [Convert]::ToInt64($_.Groups[1].Value, 16) })
     if ($hex.Count -lt 2) { return $null }
     [pscustomobject]@{ AC = $hex[-2]; DC = $hex[-1] }
 }
 
 function Set-KPowerSetting {
-    param([Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Set, $AC, $DC)
+    param([Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Set, $AC, $DC, [string]$Esquema)
+    $alvo = if ($Esquema) { $Esquema } else { 'scheme_current' }
+    $gs = "$(Get-KGuidEnergia $Sub)"; $gv = "$(Get-KGuidEnergia $Set)"
     # powercfg escreve erro no stderr e segue; aqui qualquer falha vira exceção (quem chama registra "falhou")
     $rodar = {
         param([string[]]$a)
         $saida = (& powercfg.exe @a 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0) { throw "powercfg $($a[0]) $Set`: $saida" }
     }
-    if ($null -ne $AC) { & $rodar @('/setacvalueindex', 'scheme_current', $Sub, $Set, "$AC") }
-    if ($null -ne $DC) { & $rodar @('/setdcvalueindex', 'scheme_current', $Sub, $Set, "$DC") }
+    if ($null -ne $AC) { & $rodar @('/setacvalueindex', $alvo, $gs, $gv, "$AC") }
+    if ($null -ne $DC) { & $rodar @('/setdcvalueindex', $alvo, $gs, $gv, "$DC") }
     & $rodar @('/setactive', 'scheme_current')
 }
 
@@ -60,6 +69,7 @@ function Initialize-KPowrProf {
 [DllImport("powrprof.dll")] public static extern uint PowerGetUserConfiguredDCPowerMode(out Guid mode);
 [DllImport("powrprof.dll")] public static extern uint PowerSetUserConfiguredDCPowerMode(ref Guid mode);
 [DllImport("powrprof.dll")] public static extern uint PowerGetUserConfiguredACPowerMode(out Guid mode);
+[DllImport("powrprof.dll")] public static extern uint PowerSetUserConfiguredACPowerMode(ref Guid mode);
 [DllImport("powrprof.dll")] public static extern uint PowerReadACValueIndex(IntPtr raiz, ref Guid plano, ref Guid sub, ref Guid ajuste, out uint valor);
 [DllImport("powrprof.dll")] public static extern uint PowerReadDCValueIndex(IntPtr raiz, ref Guid plano, ref Guid sub, ref Guid ajuste, out uint valor);
 [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr raiz, out IntPtr plano);
@@ -76,6 +86,8 @@ public static bool PlanoAtivo(out Guid plano) {
 
 function Get-KGuidEficiencia { '961cc777-2547-4f9d-8174-7d86181b8a7a' }   # modo "Melhor eficiência energética"
 
+function Get-KGuidDesempenho { 'ded574b5-45a0-4f42-8737-46345c09c238' }   # modo "Melhor desempenho"
+
 function Get-KOverlayEnergia {
     if (Initialize-KPowrProf) {
         try {
@@ -91,11 +103,11 @@ function Get-KOverlayEnergia {
     [pscustomobject]@{ AC = "$($k.ActiveOverlayAcPowerScheme)"; DC = "$($k.ActiveOverlayDcPowerScheme)" }
 }
 
-function Set-KOverlayEnergiaDC([string]$Guid) {
+function Set-KOverlayEnergia([ValidateSet('AC', 'DC')][string]$Fonte, [string]$Guid) {
     if (-not (Initialize-KPowrProf)) { throw 'API de modo de energia indisponível nesta versão do Windows' }
     $g = if ($Guid) { [guid]$Guid } else { [guid]::Empty }   # vazio = Equilibrado
-    $rc = [KBench.PowrProf]::PowerSetUserConfiguredDCPowerMode([ref]$g)
-    if ($rc -ne 0) { throw "PowerSetUserConfiguredDCPowerMode retornou $rc" }
+    $rc = if ($Fonte -eq 'AC') { [KBench.PowrProf]::PowerSetUserConfiguredACPowerMode([ref]$g) } else { [KBench.PowrProf]::PowerSetUserConfiguredDCPowerMode([ref]$g) }
+    if ($rc -ne 0) { throw "o Windows recusou o modo de energia (código $rc)" }
 }
 
 function Get-KNomeOverlay([string]$Guid) {
@@ -270,6 +282,21 @@ function Get-KAgentesTimer {
         if ($bases | Where-Object { $a.CaminhoAnalise -match "\\$([regex]::Escape($_))\\" }) { $a.Auxiliar = $true }
     }
     [pscustomobject]@{ Arquivo = $arq.FullName; Data = $arq.LastWriteTime; Agentes = @($agentes) }
+}
+
+# Programas de fora que mudaram o plano ou o modo de energia: o Windows anota cada troca com o caminho de quem pediu
+# (12 = plano, 51 = modo). Dois programas mandando na energia se desfazem, e o ajuste "não pega".
+function Get-KQuemMudaEnergia([int]$Dias = 3) {
+    Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-UserModePowerService'; Id = 12, 51; StartTime = (Get-Date).AddDays(-$Dias) } -ErrorAction SilentlyContinue |
+        ForEach-Object { [pscustomobject]@{ Exe = Select-KExeEnergia $_.Message; Data = $_.TimeCreated } } | Where-Object Exe |
+        Group-Object Exe | ForEach-Object { [pscustomobject]@{ Exe = $_.Name; Nome = [IO.Path]::GetFileNameWithoutExtension($_.Name); Vezes = $_.Count; Ultima = ($_.Group | Sort-Object Data | Select-Object -Last 1).Data } }
+}
+
+# O caminho do programa na mensagem (em qualquer idioma); vazio se for do próprio Windows, de driver ou do K-Bench
+function Select-KExeEnergia([string]$Mensagem) {
+    if ($Mensagem -notmatch '([A-Za-z]:\\[^\r\n]+?\.exe)') { return }
+    $exe = $Matches[1]
+    if ($exe -notlike "$env:SystemRoot\*" -and $exe -notmatch 'K-?Bench') { $exe }
 }
 
 # ── Diagnóstico ────────────────────────────────────────────────
@@ -454,6 +481,17 @@ function Get-KDiagBateriaEnergia {
         & $add (New-KAchado 'Plano de energia' 'Timers de ativação' Atencao 'Permitidos na bateria' 'Tarefas (Windows Update, manutenção) podem acordar o notebook na mochila. Desative na bateria.')
     }
 
+    # 6b. Na tomada: o que ainda segura o desempenho
+    $presos = @(Get-KCorrecoesEnergia | Where-Object { (Get-KCenarioCorrecao $_.Id) -eq 'Tomada' -and (Test-KCorrecaoNecessaria $_) } | ForEach-Object Nome)
+    & $add (New-KAchado 'Plano de energia' 'Desempenho na tomada' $(if ($presos) { 'Atencao' } else { 'OK' }) $(if ($presos) { "Dá pra render mais. Falta: $($presos -join ', ')" } else { 'Liberado: modo, processador e placa sem economia' }) `
+        $(if ($presos) { 'Com o carregador ligado não há motivo pra economizar. Aplique em Correções, no grupo Na tomada; a bateria não muda.' }))
+
+    $outros = @(Get-KQuemMudaEnergia | Where-Object { Test-Path -LiteralPath $_.Exe })   # apagado não atrapalha mais
+    if ($outros) {
+        & $add (New-KAchado 'Plano de energia' 'Outro programa muda a energia' Atencao (($outros | ForEach-Object { "$($_.Nome) ($($_.Vezes)x, a última em $($_.Ultima.ToString('dd/MM HH:mm')))" }) -join ', ') `
+            'Ele troca o plano ou o modo de energia por conta própria e pode desfazer as correções. Escolha um dos dois pra mandar na energia.')
+    }
+
     # 7. Quem acorda o PC
     $armados = @(powercfg.exe /devicequery wake_armed 2>$null | Where-Object { $_ -and $_ -notmatch '^\s*$|^NONE$|^NENHUM' })
     if ($armados) {
@@ -476,9 +514,12 @@ function Get-KDiagBateriaEnergia {
         $n = 0; for ($i = 0; $i -lt 10; $i++) { if (Test-KGpuAcordada $gpu.Id) { $n++ }; Start-Sleep -Milliseconds 400 }
         $gpu.Acordada = $n -ge 3
         $procs = @(Get-KProcessosNaGpuDedicada | Sort-Object -Unique)
+        # Monitor ligado na saída da placa dedicada: ela não pode dormir, e fechar programas não resolve
+        $monitor = [bool](Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $gpu.Nome -and $_.CurrentHorizontalResolution })
         $det = "$($gpu.Nome): $(if ($n -eq 10) { 'ACORDADA o tempo todo' } elseif ($n) { "acordada em $($n * 10)% do tempo (devia dormir)" } else { 'dormindo' })$(if ($procs) { " | processos usando: $($procs -join ', ')" })"
         $st = if ($gpu.Acordada -and -not $naTomada) { 'Critico' } elseif ($procs) { 'Atencao' } else { 'OK' }
-        $rec = if ($procs) { 'Cada processo com a GPU dedicada aberta pode mantê-la acordada (+5 a 15 W). Feche-os na bateria ou configure-os pra usar a GPU integrada (Configurações > Sistema > Tela > Elementos gráficos).' }
+        if ($monitor) { $det = "$($gpu.Nome): acordada porque há um monitor ligado nela"; $st = if ($naTomada) { 'Info' } else { 'Atencao' } }
+        $rec = if ($monitor) { 'Normal na tomada. A saída de vídeo desse monitor passa pela placa dedicada: enquanto ele estiver ligado ela não dorme (+5 a 15 W). Na bateria, desconecte o monitor.' } elseif ($procs) { 'Cada processo com a GPU dedicada aberta pode mantê-la acordada (+5 a 15 W). Feche-os na bateria ou configure-os pra usar a GPU integrada (Configurações > Sistema > Tela > Elementos gráficos).' }
         & $add (New-KAchado 'GPU' 'GPU dedicada' $st $det $rec)
         if (Test-KOverclockNvidia) {
             & $add (New-KAchado 'GPU' 'Ajuste automático da NVIDIA (overclock)' $(if ($naTomada) { 'Atencao' } else { 'Critico' }) 'Ligado: pode impedir a placa de dormir na bateria (num Nitro V15, 24 W com ele e 9 W sem)' `
@@ -549,9 +590,22 @@ function Get-KDiagBateriaEnergia {
 }
 
 # ── Correções ──────────────────────────────────────────────────
-# Tipo 'power': ajustes do plano (só na bateria = DC). Valores anteriores ficam salvos pra desfazer.
+# Dois cenários: 'Tomada' (AC, desempenho máximo) e 'Bateria' (DC, economia). Os valores ficam gravados no plano do
+# Windows, que troca de um pro outro sozinho ao ligar ou tirar o carregador: nada do K-Bench precisa ficar rodando.
+# 'Geral' vale nos dois. Tipo 'power': ajustes do plano, com o valor anterior salvo pra desfazer.
 function Get-KCorrecoesEnergia {
+    $max = Get-KGuidDesempenho
     @(
+        [pscustomobject]@{ Id = 'TomadaModo'; Nome = 'Modo "Melhor desempenho" na tomada'; Tipo = 'overlay'; Fonte = 'AC'; Modo = $max; Ajustes = @()
+            Descricao = 'Ao ligar o carregador, o Windows entra sozinho no modo de energia mais rápido.' }
+        [pscustomobject]@{ Id = 'TomadaCpu'; Nome = 'Processador solto na tomada'; Tipo = 'power'
+            Ajustes = @(@{ Sub = 'sub_processor'; Set = 'PERFBOOSTMODE'; AC = 2 }, @{ Sub = 'sub_processor'; Set = 'PERFEPP'; AC = 0 }, @{ Sub = 'sub_processor'; Set = 'PERFEPP1'; AC = 0 },
+                        @{ Sub = 'sub_processor'; Set = 'PERFEPP'; AC = 0; Esquema = $max }, @{ Sub = 'sub_processor'; Set = 'PERFEPP1'; AC = 0; Esquema = $max },
+                        @{ Sub = 'sub_processor'; Set = 'CPMINCORES'; AC = 100 }, @{ Sub = 'sub_processor'; Set = 'SYSCOOLPOL'; AC = 1 })
+            Descricao = 'Turbo agressivo, prioridade total pra velocidade e nenhum núcleo estacionado: os valores do plano Alto Desempenho, só com o carregador. Esquenta mais e a ventoinha aparece mais.' }
+        [pscustomobject]@{ Id = 'TomadaPlaca'; Nome = 'PCIe, Wi-Fi e vídeo Intel sem economia na tomada'; Tipo = 'power'
+            Ajustes = @(@{ Sub = 'sub_pciexpress'; Set = 'ASPM'; AC = 0 }, @{ Sub = 'sub_wifi'; Set = 'WIFI'; AC = 0 }, @{ Sub = 'sub_intel'; Set = 'INTEL'; AC = 2 })
+            Descricao = 'SSD, placa de vídeo e rede respondem sem esperar o link acordar. Na bateria a economia continua.' }
         [pscustomobject]@{ Id = 'Tampa'; Nome = 'Fechar a tampa suspende (bateria)'; Tipo = 'power'
             Ajustes = @(@{ Sub = 'sub_buttons'; Set = 'LIDACTION'; DC = 1 })
             Descricao = 'Na bateria, fechar a tampa coloca o notebook pra dormir. Na tomada continua como está (útil com monitor externo).' }
@@ -565,7 +619,7 @@ function Get-KCorrecoesEnergia {
         [pscustomobject]@{ Id = 'Epp'; Nome = 'Processador priorizando economia (bateria)'; Tipo = 'power'
             Ajustes = @(@{ Sub = 'sub_processor'; Set = 'PERFEPP'; DC = 70 }, @{ Sub = 'sub_processor'; Set = 'PERFEPP1'; DC = 70 })
             Descricao = 'Preferência de energia (EPP) em 70 na bateria: o processador sobe de frequência só quando precisa.' }
-        [pscustomobject]@{ Id = 'ModoEficiencia'; Nome = 'Modo "Melhor eficiência" na bateria'; Tipo = 'overlay'; Ajustes = @()
+        [pscustomobject]@{ Id = 'ModoEficiencia'; Nome = 'Modo "Melhor eficiência" na bateria'; Tipo = 'overlay'; Fonte = 'DC'; Modo = (Get-KGuidEficiencia); Ajustes = @()
             Descricao = 'Ao tirar da tomada, o Windows entra sozinho no modo de energia mais econômico.' }
         [pscustomobject]@{ Id = 'Tela'; Nome = 'Tela apaga após 5 min parado (bateria)'; Tipo = 'power'
             Ajustes = @(@{ Sub = 'sub_video'; Set = 'VIDEOIDLE'; DC = 300 })
@@ -582,6 +636,14 @@ function Get-KCorrecoesEnergia {
         [pscustomobject]@{ Id = 'Aspm'; Nome = 'Economia do PCIe e USB (bateria)'; Tipo = 'power'
             Ajustes = @(@{ Sub = 'sub_pciexpress'; Set = 'ASPM'; DC = 2 }, @{ Sub = '2a737441-1930-4402-8d77-b2bebba308a3'; Set = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; DC = 1 })
             Descricao = 'Link PCIe em economia máxima e suspensão seletiva de USB na bateria.' }
+        [pscustomobject]@{ Id = 'VideoWifi'; Nome = 'Vídeo Intel e Wi-Fi econômicos (bateria)'; Tipo = 'power'
+            Ajustes = @(@{ Sub = 'sub_wifi'; Set = 'WIFI'; DC = 2 }, @{ Sub = 'sub_intel'; Set = 'INTEL'; DC = 0 })
+            Descricao = 'O vídeo integrado prioriza autonomia e o Wi-Fi cochila entre os pacotes. Na tomada voltam ao máximo.' }
+        [pscustomobject]@{ Id = 'Economizador'; Nome = 'Economia de energia automática em 30%'; Tipo = 'power'
+            Ajustes = @(@{ Sub = 'sub_energysaver'; Set = 'ESBATTTHRESHOLD'; DC = 30 })
+            Descricao = 'Com a bateria em 30%, o Windows baixa o brilho e segura os apps em segundo plano, e volta ao normal no carregador.' }
+        [pscustomobject]@{ Id = 'PotenciaAcer'; Nome = 'Potência da Acer troca com o carregador'; Tipo = 'acer'; Ajustes = @()
+            Descricao = 'Na tomada, perfil Desempenho da BIOS; na bateria, Econômico com ventoinhas automáticas. Faz o papel do NitroSense, sem programa aberto.' }
         [pscustomobject]@{ Id = 'WakeRede'; Nome = 'Rede não acorda o PC'; Tipo = 'wakerede'; Ajustes = @()
             Descricao = 'Impede que a placa de rede acorde o notebook (Wake-on-LAN).' }
         [pscustomobject]@{ Id = 'Servicos'; Nome = 'Serviços da Intel que gastam à toa'; Tipo = 'servicos'; Ajustes = @()
@@ -589,6 +651,26 @@ function Get-KCorrecoesEnergia {
         [pscustomobject]@{ Id = 'GpuDorme'; Nome = 'Sobreposição da NVIDIA desligada (Alt+Z)'; Tipo = 'gpudorme'; Ajustes = @()
             Descricao = 'Desliga a opção "Sobreposição NVIDIA" do NVIDIA App (Alt+Z, gravação de tela), um programa a menos em segundo plano, e põe o app na GPU integrada. Os jogos e o driver não mudam. Se você grava jogo pelo Alt+Z, não use.' }
     )
+}
+
+# Em qual cenário a correção entra na tela
+function Get-KCenarioCorrecao([string]$Id) {
+    if ($Id -like 'Tomada*') { 'Tomada' } elseif ($Id -in 'FastStartup', 'Agentes', 'WakeRede', 'Servicos', 'GpuDorme', 'PotenciaAcer') { 'Geral' } else { 'Bateria' }
+}
+
+# O ajuste já está no alvo? $Valor = leitura atual (AC e DC). Quem já economiza (ou rende) mais que o alvo também serve.
+function Test-KAjusteNoAlvo([string]$Id, $Ajuste, $Valor) {
+    if ($null -ne $Ajuste.AC -and $Valor.AC -ne $Ajuste.AC) { return $false }
+    if ($null -eq $Ajuste.DC) { return $true }
+    switch ($Id) {
+        'Hibernar'     { $Valor.DC -ne 0 -and $Valor.DC -le 7200 }
+        'Suspender'    { $Valor.DC -ne 0 -and $Valor.DC -le 1800 }
+        'Tela'         { $Valor.DC -ne 0 -and $Valor.DC -le 600 }
+        'Epp'          { $Valor.DC -ge 70 }
+        'Economizador' { $Valor.DC -ge 20 }
+        'VideoWifi'    { if ($Ajuste.Set -eq 'WIFI') { $Valor.DC -ge 2 } else { $Valor.DC -eq $Ajuste.DC } }
+        default        { $Valor.DC -eq $Ajuste.DC }
+    }
 }
 
 function Get-KEstadoEnergia {
@@ -640,21 +722,15 @@ function Test-KCorrecaoNecessaria {
         'power' {
             $p = $false
             foreach ($a in $c.Ajustes) {
-                $v = Get-KPowerSetting $a.Sub $a.Set
-                if (-not $v) { continue }
-                $p = $p -or $(switch ($c.Id) {
-                    'Hibernar'  { $v.DC -eq 0 -or $v.DC -gt 7200 }
-                    'Suspender' { $v.DC -eq 0 -or $v.DC -gt 1800 }
-                    'Tela'      { $v.DC -eq 0 -or $v.DC -gt 600 }
-                    'Epp'       { $v.DC -lt 70 }
-                    default     { $v.DC -ne $a.DC }
-                })
+                $v = Get-KPowerSetting $a.Sub $a.Set -Esquema $a.Esquema
+                if ($v -and -not (Test-KAjusteNoAlvo $c.Id $a $v)) { $p = $true }
             }
             if ($c.Id -eq 'Hibernar' -and (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -Name HibernateEnabled -ErrorAction SilentlyContinue).HibernateEnabled -ne 1) { $p = $true }
             $p
         }
         'faststartup' { (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled -eq 1 }
-        'overlay'     { (Get-KOverlayEnergia).DC -ne (Get-KGuidEficiencia) }
+        'overlay'     { (Get-KOverlayEnergia).($c.Fonte) -ne $c.Modo }
+        'acer'        { (Test-KAcerPotencia) -and -not (Test-KTrocaPotencia) }
         'wakerede'    {
             $armados = @(powercfg.exe /devicequery wake_armed 2>$null)
             [bool](Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $armados -contains $_.InterfaceDescription })
@@ -686,13 +762,21 @@ function Get-KSituacaoCorrecoes {
         $situacao = if ($aplicada -and $precisa -and $c.Tipo -in 'servicos', 'agentes', 'gpudorme') { 'Incompleta' } elseif ($aplicada -and $precisa) { 'Não pegou' } elseif ($aplicada) { 'Aplicada pelo K-Bench' } elseif ($precisa) { 'Recomendada' } else { 'Já está OK' }
         if ($c.Id -eq 'Agentes' -and -not $aplicada -and -not $precisa -and -not (Get-KUltimaAnaliseEnergia)) { $situacao = 'Rode a Análise de 60 s' }
         if ($situacao -eq 'Recomendada' -and $ignoradas -contains $c.Id) { $situacao = 'Ignorada'; $precisa = $false }
+        # Peça que este PC não tem (vídeo Intel, por exemplo): só some se nenhum ajuste da correção existir aqui
+        if (-not $aplicada -and -not $precisa -and $c.Tipo -eq 'power' -and -not @($c.Ajustes | Where-Object { Get-KPowerSetting $_.Sub $_.Set -Esquema $_.Esquema }).Count) { $situacao = 'Não se aplica' }
+        if ($c.Tipo -eq 'acer' -and -not $aplicada -and -not (Test-KAcerPotencia)) { $situacao = 'Não se aplica' }
         [pscustomobject]@{
-            Id = $c.Id; Nome = $c.Nome; Descricao = $c.Descricao
+            Id = $c.Id; Nome = $c.Nome; Descricao = $c.Descricao; Cenario = Get-KCenarioCorrecao $c.Id
             Recomendada = [bool]($precisa -and $temBateria)
             Aplicada = $aplicada
             Situacao = $situacao
         }
     }
+}
+
+# O valor gravado num modo de energia só entra em uso quando o modo é ligado de novo
+function Update-KModoEnergia {
+    try { $o = Get-KOverlayEnergia; Set-KOverlayEnergia AC $o.AC; Set-KOverlayEnergia DC $o.DC } catch { Write-KLog "Modo de energia: $($_.Exception.Message)" Detalhe }
 }
 
 function Invoke-KCorrecaoEnergia {
@@ -704,19 +788,32 @@ function Invoke-KCorrecaoEnergia {
     if ($reaplicar -and -not (Test-KCorrecaoNecessaria $c)) { Write-KLog "$($c.Nome): já aplicada" Info; return }
 
     # Ao reaplicar, mantém o "antes" original (é ele que o desfazer precisa)
-    $antes = @{ Data = (Get-Date).ToString('s') }
+    $antes = @{ Data = (Get-Date).ToString('s') }; $falhou = @()
     try {
         switch ($c.Tipo) {
             'power' {
                 $antes.Ajustes = @(foreach ($a in $c.Ajustes) {
-                    $v = Get-KPowerSetting $a.Sub $a.Set
-                    if ($v) { @{ Sub = $a.Sub; Set = $a.Set; DC = $v.DC } }
+                    $v = Get-KPowerSetting $a.Sub $a.Set -Esquema $a.Esquema
+                    if (-not $v) { continue }   # este PC não tem
+                    $h = @{ Sub = $a.Sub; Set = $a.Set; Esquema = $a.Esquema }
+                    if ($null -ne $a.AC) { $h.AC = $v.AC }
+                    if ($null -ne $a.DC) { $h.DC = $v.DC }
+                    $h
                 })
+                if (-not $antes.Ajustes) { throw 'este PC não tem nenhum desses ajustes' }
                 if ($Id -eq 'Hibernar') {
                     $antes.HibernateEnabled = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -Name HibernateEnabled -ErrorAction SilentlyContinue).HibernateEnabled
                     if ($antes.HibernateEnabled -ne 1) { powercfg.exe /hibernate on | Out-Null }
                 }
-                foreach ($a in $c.Ajustes) { Set-KPowerSetting $a.Sub $a.Set -DC $a.DC }
+                foreach ($a in $c.Ajustes) {
+                    $v = Get-KPowerSetting $a.Sub $a.Set -Esquema $a.Esquema
+                    if (-not $v -or (Test-KAjusteNoAlvo $Id $a $v)) { continue }
+                    Set-KPowerSetting $a.Sub $a.Set -AC $a.AC -DC $a.DC -Esquema $a.Esquema
+                    # Confere lendo de volta: política ou app do fabricante pode desfazer na hora
+                    $d = Get-KPowerSetting $a.Sub $a.Set -Esquema $a.Esquema
+                    if (Test-KAjusteNoAlvo $Id $a $d) { Write-KLog "$($a.Set): $(if ($null -ne $a.AC) { "tomada $($v.AC) → $($d.AC)" } else { "bateria $($v.DC) → $($d.DC)" })" Detalhe } else { $falhou += $a.Set }
+                }
+                Update-KModoEnergia
             }
             'faststartup' {
                 $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
@@ -724,10 +821,11 @@ function Invoke-KCorrecaoEnergia {
                 Set-ItemProperty $k -Name HiberbootEnabled -Value 0 -Type DWord
             }
             'overlay' {
-                $antes.Overlay = (Get-KOverlayEnergia).DC
-                Set-KOverlayEnergiaDC (Get-KGuidEficiencia)
-                if ((Get-KOverlayEnergia).DC -ne (Get-KGuidEficiencia)) { throw 'o Windows não aceitou o modo de energia' }
+                $antes.Overlay = (Get-KOverlayEnergia).($c.Fonte)
+                Set-KOverlayEnergia $c.Fonte $c.Modo
+                if ((Get-KOverlayEnergia).($c.Fonte) -ne $c.Modo) { throw 'o Windows não aceitou o modo de energia' }
             }
+            'acer' { $antes.Perfil = Enable-KTrocaPotencia }
             'wakerede' {
                 $armados = @(powercfg.exe /devicequery wake_armed 2>$null)
                 $rede = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $armados -contains $_.InterfaceDescription }).InterfaceDescription
@@ -807,7 +905,7 @@ function Invoke-KCorrecaoEnergia {
         $estado[$Id] = $antes
         Save-KEstadoEnergia $estado
         if ((Get-KCorrecoesIgnoradas) -contains $Id) { Set-KCorrecaoIgnorada $Id $false }
-        Write-KLog "$($c.Nome): aplicada" OK
+        if ($falhou) { Write-KLog "$($c.Nome): o Windows não manteve $($falhou -join ', ')" Aviso } else { Write-KLog "$($c.Nome): aplicada" OK }
         if ($Id -eq 'FastStartup') { Write-KLog 'Vale a partir do próximo desligamento.' Detalhe }
     } catch {
         Write-KLog "$($c.Nome): falhou - $($_.Exception.Message)" Erro
@@ -823,14 +921,16 @@ function Undo-KCorrecaoEnergia {
     try {
         switch ($c.Tipo) {
             'power' {
-                foreach ($a in @($antes.Ajustes)) { if ($a) { Set-KPowerSetting $a.Sub $a.Set -DC $a.DC } }
+                foreach ($a in @($antes.Ajustes)) { if ($a) { Set-KPowerSetting $a.Sub $a.Set -AC $a.AC -DC $a.DC -Esquema $a.Esquema } }
+                Update-KModoEnergia
                 if ($Id -eq 'Hibernar' -and $null -ne $antes.HibernateEnabled -and $antes.HibernateEnabled -ne 1) { powercfg.exe /hibernate off | Out-Null }
             }
             'faststartup' {
                 $v = if ($null -ne $antes.HiberbootEnabled) { $antes.HiberbootEnabled } else { 1 }
                 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -Value $v -Type DWord
             }
-            'overlay'  { Set-KOverlayEnergiaDC "$($antes.Overlay)" }
+            'overlay'  { Set-KOverlayEnergia $c.Fonte "$($antes.Overlay)" }
+            'acer'     { Unregister-KTrocaPotencia; if ($antes.Perfil -and -not (Set-KPerfilAcer $antes.Perfil)) { throw 'a troca foi desligada, mas o perfil anterior não voltou' } }
             'wakerede' { foreach ($r in @($antes.Dispositivos)) { if ($r) { powercfg.exe /deviceenablewake "$r" | Out-Null } } }
             { $_ -in 'servicos', 'agentes', 'gpudorme' } {
                 foreach ($p in @($antes.Prefs)) { if ($p) { Set-KValorReg 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' $p.Exe $(if ($p.Valor -is [string]) { $p.Valor } else { $null }) 'String' } }

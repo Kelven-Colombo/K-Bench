@@ -4,7 +4,7 @@
 #    powershell -STA -ExecutionPolicy Bypass -File .\tools\Preview-KGui.ps1 -Saida C:\temp\kbench
 # ============================================================
 param([string]$Saida = (Join-Path $env:TEMP 'kbench-preview'), [switch]$SemDados, [switch]$DriversOnline, [ValidateSet('Claro', 'Escuro')][string]$Tema = 'Escuro',
-      [int]$Largura = 1200, [int]$Altura = 800)
+      [int]$Largura = 1200, [int]$Altura = 800, [switch]$LogAberto)
 
 $raiz = Split-Path $PSScriptRoot
 foreach ($a in Get-ChildItem (Join-Path $raiz 'src') -Recurse -Filter *.ps1 | Sort-Object FullName) { . $a.FullName }
@@ -50,7 +50,11 @@ if ($apps) { $script:KApps = $apps; $script:KAtualizacoes = $atu; Update-KListaA
 if ($pr) { Update-KListaPacotes $pr; Complete-KDesenho 'Pacotes'; $script:KLinhasPacotes | Where-Object { $_.Interruptor.IsEnabled } | Select-Object -First 3 | ForEach-Object { $_.Interruptor.IsChecked = $true } }
 if (-not $SemDados) { Update-KListaPerfis 'mc'; Update-KCartaoFabricante; $script:KDrivers = @(Get-KSituacaoDrivers -Todos -Online:$DriversOnline); $script:KDrvOnline = [bool]$DriversOnline; Show-KDrivers }
 $script:KAcerLido = $true
+Update-KCartaoPotenciaAcer ([pscustomobject]@{ Perfil = 'Desempenho'; Ventoinhas = 'Auto'; TempCpu = 58; TempGpu = 49; RpmCpu = 2480; RpmGpu = 2210 }) $true
+$ui.PnlBateriaAcer.Visibility = 'Visible'
+function Test-KAcerPotencia { $false }   # a prévia não fala com a BIOS
 $ui.TxtLog.Text = "  K-Bench $($KB.Versao) | prévia`r`n`r`n===[ Diagnóstico ]===`r`n  [OK] Exemplo de linha de log`r`n  [!]  Exemplo de aviso"
+Set-KLogAberto ([bool]$LogAberto)
 # Barra de progresso com número, como no meio de uma tarefa
 $ui.PbOcupado.Visibility = 'Visible'; $ui.PbOcupado.IsIndeterminate = $false; $ui.PbOcupado.Value = 37.5; $ui.TxtPct.Text = '37%'; $ui.TxtPct.Visibility = 'Visible'
 $ui.TxtStatus.Text = 'Instalando: Google Chrome (2 de 4)  ·  Baixando  45 MB de 120 MB'
@@ -60,8 +64,10 @@ $janela.ShowInTaskbar = $false; $janela.ShowActivated = $false
 $janela.Show()
 # o fundo entra antes do primeiro quadro: sem isso a luz de fundo e o texto saem errados no PNG
 $janela.Content.Background = $janela.FindResource('Fundo'); $janela.UpdateLayout(); Invoke-KPump
-foreach ($pg in 'Diagnostico', 'Manutencao', 'Limpeza', 'Reparos', 'Tweaks', 'Programas', 'Pacotes', 'Drivers', 'Impressoras', 'Perfis', 'Bateria') {
-    $ui["Nav$pg"].IsChecked = $true   # a navegação da própria janela troca a página
+# A Bateria sai uma vez por aba
+foreach ($pg in 'Diagnostico', 'Manutencao', 'Limpeza', 'Reparos', 'Tweaks', 'Programas', 'Pacotes', 'Drivers', 'Impressoras', 'Perfis', 'Bateria', 'BateriaCorrecoes', 'BateriaTestes') {
+    if ($pg -match '^Bateria(.+)$') { $ui["RbBat$($Matches[1])"].IsChecked = $true }
+    $ui["Nav$($pg -replace '^Bateria.+$', 'Bateria')"].IsChecked = $true   # a navegação da própria janela troca a página
     $janela.UpdateLayout(); Invoke-KPump; Invoke-KPump
     $c = $janela.Content
     $c.Background = $janela.FindResource('Fundo')   # sem isso o texto sobre área transparente sai apagado no PNG

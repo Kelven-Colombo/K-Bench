@@ -68,12 +68,25 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
   tela apaga em 5 min, hibernar após 1 h, suspender após 15 min, timers de ativação, PCIe/USB, Wake-on-LAN,
   serviços Intel (PresentMon manual, Energy Server desativado), agentes de fabricante que pedem timer de 1 ms
   (detectados na Análise de 60 s e mapeados pra serviço/tarefa de logon).
+- **Dois cenários** (`Get-KCenarioCorrecao`): *Na tomada* (modo Melhor desempenho; turbo agressivo, EPP 0, nenhum núcleo
+  estacionado, resfriamento ativo; PCIe, Wi-Fi e vídeo Intel sem economia), *Na bateria* (as de cima, mais vídeo Intel, Wi-Fi e
+  Economia de energia em 30%) e *Nos dois*. Ficam nos valores AC e DC do plano: quem troca é o Windows, na hora em que o
+  carregador entra ou sai, sem nada do K-Bench rodando.
+- O EPP da tomada é gravado no plano **e** no modo "Melhor desempenho": com um modo ligado, vale o valor dele por cima do plano.
+- Depois de gravar, cada ajuste é lido de volta. O diagnóstico aponta outro programa que muda a energia (eventos 12 e 51 do
+  UserModePowerService) e monitor ligado na placa dedicada (ela não dorme enquanto ele estiver lá).
 - A situação de cada correção olha o estado real do Windows: "Não pegou" quando foi registrada mas não teve efeito.
   Modo de energia via API `powrprof` (`PowerSetUserConfiguredDCPowerMode`); o registro é ignorado pelo Windows.
 - Antes/depois: consumo (W) e Kernel-Power 41 comparados a partir da data da primeira correção.
 - Ferramentas: `powercfg /energy` (60 s, lido por classe CSS) e relatório de bateria do Windows.
 - Acer sem app do fabricante: limite de carga de 80% e calibração pela classe WMI `root\wmi\BatteryControl`
   ({79772EC5-04B1-4bfd-843C-61E7F77B6CC9}, a mesma do driver acer-wmi-battery do Linux). Gravado na BIOS/EC.
+- Acer Nitro/Predator sem NitroSense (`src\Bateria\AcerPotencia.ps1`): perfil de potência (misc 0x0B), ventoinhas no automático
+  ou no máximo, temperaturas e rotação pela classe `root\wmi\AcerGamingFunction`, com os números do driver acer-wmi do Linux.
+  Testado no ANV15-51 (BIOS 1.60) em 25/12/2026: ventoinhas, Desempenho e a troca com o carregador funcionam; o Turbo é recusado.
+  Só grava em modelo da lista daquele driver, depois de ler um perfil conhecido, e relê. Rotação fixa manual fica de fora:
+  baixa demais, impede a ventoinha de reagir ao calor. A BIOS guarda um perfil só; a troca com o carregador é uma tarefa do
+  Windows (evento 105 do Kernel-Power, ligar e acordar), com o comando escrito nela, sem arquivo solto rodando como SYSTEM.
 - Teste de consumo guiado (parado / vídeo / navegação, brilho fixo em 40%): W pela taxa do controlador (`root\wmi BatteryStatus.DischargeRate`)
   e comparação com a queda da carga restante pra detectar **medidor da bateria descalibrado** (% despenca com consumo normal).
 
@@ -263,6 +276,11 @@ Um perfil = seleção de tweaks + programas + runtimes + drivers/impressoras + c
   otimizações), Impressoras e Medição. Fila diferente roda junto; mesma fila espera (o log diz quem está esperando).
 - Botões não travam mais. A barra mostra a média das tarefas; o botão "N tarefas" abre o painel com o % de cada uma
   e "Tirar da fila".
+- **Log recolhido** (`src\Gui\Log.ps1`): a página usa a altura toda. "Ver log", na barra de baixo, abre o registro e, fechado, conta
+  os erros e avisos novos; a escolha fica lembrada. O teste de consumo abre o log sozinho, porque as instruções saem nele.
+- **Tela apertada:** toda página tem uma área que rola com pelo menos 200 de altura (80 com o log aberto) na menor janela
+  (980 × 620), e nenhum botão fica fora dela; o passo "Tela apertada" dos testes confere. Cartão fixo em cima de lista é o que
+  causa o problema: ponha os dois na mesma rolagem ou separe em abas, como em Bateria (Achados, Correções, Controle e testes).
 - Terminal ao vivo (opcional, lembra a escolha): janela do PowerShell com o log e a saída dos programas (winget,
   DISM, pnputil) em tempo real, com cores e o nome da tarefa quando há mais de uma.
 - Desempenho: a varredura profunda de rastros caiu de ~14 s pra ~5 s por programa (filtro por regex compilado e

@@ -184,6 +184,11 @@ function Invoke-KDesinstalarGui {
 
 function Initialize-KPaginaProgramas {
     $ui = $script:KUi
+    # Janela estreita: sem a coluna Origem sobra espaço pro nome do programa
+    $ui.BrdApps.Add_SizeChanged({
+        $col = $script:KUi.DgApps.Columns | Where-Object Header -eq 'ORIGEM'
+        $col.Visibility = if ($script:KUi.BrdApps.ActualWidth -lt 780) { 'Collapsed' } else { 'Visible' }
+    })
     Register-KBotaoAcao 'BtnAppsRecarregar', 'BtnAppsAtualizar', 'BtnDesinstalar', 'BtnRastrosRemover', 'BtnRastrosManter'
     $ui.NavProgramas.Add_Checked({ if (-not $script:KApps) { Start-KCarregarApps } })
     $ui.BtnAppsRecarregar.Add_Click({ Show-KListaApps })

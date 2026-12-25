@@ -267,7 +267,7 @@ function Install-KDriverNvidia {
     $false
 }
 
-# Cópia dos drivers que vão ser trocados (pra voltar, se precisar: Restaurar backup)
+# Cópia dos drivers que vão ser trocados (pra voltar, se precisar: Restaurar)
 function Save-KDriversAtuais($Itens) {
     $infs = @($Itens | Where-Object { $_.Inf -like 'oem*.inf' } | ForEach-Object Inf | Select-Object -Unique)
     if (-not $infs) { return }
@@ -346,7 +346,7 @@ function Backup-KDrivers {
         "Backup de drivers do K-Bench - $(Get-Date -Format 'dd/MM/yyyy HH:mm')"
         "PC: $($m.Marca) $($m.Modelo)  |  série $($m.Serial)  |  $env:COMPUTERNAME"
         ''
-        'Pra restaurar depois de formatar: K-Bench > Drivers > Restaurar backup e escolha esta pasta.'
+        'Pra restaurar depois de formatar: K-Bench > Drivers > Restaurar e escolha esta pasta.'
         'Ou, no prompt como administrador: pnputil /add-driver "<esta pasta>\*.inf" /subdirs /install'
     )
     if ($n) { Write-KLog "$n driver(s) salvos em $dir ($tam)" OK } else { Write-KLog "Nenhum driver exportado (código $($r.Codigo))" Erro }

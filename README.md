@@ -39,6 +39,7 @@ powershell -ExecutionPolicy Bypass -File .\kbench.ps1
 .\kbench.ps1 -Dns Cloudflare                       # ou Google, Quad9, AdGuard...; Automatico volta ao que estava
 .\kbench.ps1 -Limite80 Desligar                    # Acer: limite de carga de 80% direto na BIOS (sem NitroSense)
 .\kbench.ps1 -Calibrar Iniciar                    # Acer: calibração da bateria pela BIOS (na tomada)
+.\kbench.ps1 -PerfilAcer Desempenho                # Acer Nitro/Predator: potência pela BIOS (Ler, Eco, Silencioso, Equilibrado, Desempenho, Turbo)
 .\kbench.ps1 -TesteConsumo                       # mede W parado / vídeo / navegação e checa o medidor da bateria
 .\kbench.ps1 -ListarProgramas                    # programas e runtimes do catálogo e se já estão instalados
 .\kbench.ps1 -Preset MC                          # instala o que falta do preset (Basico/MC/Tecnico/Runtimes)

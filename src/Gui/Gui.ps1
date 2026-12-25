@@ -24,6 +24,10 @@ function New-KJanela {
     }
     $ui = $script:KUi
     try { $janela.Icon = $janela.FindResource('Logo') } catch {}   # ícone da janela e da barra de tarefas
+    # Tela pequena ou escala alta (150%): a janela nunca nasce maior que a área livre
+    $livre = [Windows.SystemParameters]::WorkArea
+    $janela.MinWidth = [math]::Min($janela.MinWidth, $livre.Width); $janela.MinHeight = [math]::Min($janela.MinHeight, $livre.Height)
+    $janela.Width = [math]::Min($janela.Width, $livre.Width); $janela.Height = [math]::Min($janela.Height, $livre.Height)
     $janela.TaskbarItemInfo = New-Object System.Windows.Shell.TaskbarItemInfo   # progresso no ícone da barra de tarefas
     Set-KTema $janela (Get-KTemaEscolhido)
     $janela.Add_SourceInitialized({ Set-KBarraTitulo $script:KUi.Janela })   # só agora a barra de título existe
@@ -63,6 +67,7 @@ function New-KJanela {
     }
     if (-not (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)) { $ui.NavBateria.Content = 'Energia' }
 
+    Initialize-KLogTela
     Initialize-KAnimacoes
     Initialize-KPaginaDiagnostico
     Initialize-KPaginaManutencao

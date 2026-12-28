@@ -18,6 +18,8 @@ function Get-KGuidEnergia([string]$Nome) {
             CPMINCORES = '0cc5b647-c1df-4637-891a-dec35c318583'; SYSCOOLPOL = '94d3a615-a899-4ac5-ae2b-e4d8f634367f'
             sub_energysaver = 'de830923-a562-41af-a086-e3a2c6bad2da'; ESBATTTHRESHOLD = 'e69653ca-cf7f-4f05-aa73-cb833fa90ad4'
             sub_wifi = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'; WIFI = '12bbebe6-58d6-4636-95bb-3217ef867c1a'
+            sub_usb = '2a737441-1930-4402-8d77-b2bebba308a3'; USBSUSPEND = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; USB3LINK = 'd4e98f31-5ffe-4ce1-be31-1b38b384c009'
+            sub_disk = '0012ee47-9041-4b5d-9b77-535fba8b1442'; DISKIDLE = '6738e2c4-e8a5-4a42-b16a-e040e769756e'
             sub_intel = '44f3beca-a7c0-460e-9df2-bb8b99e0cba6'; INTEL = '3619c3f2-afb2-4afc-b0e9-e7fef372de36' }
     $g = $m[$Nome]
     if ($g) { [guid]$g } elseif ($Nome -match '^[0-9a-f-]{36}$') { [guid]$Nome }
@@ -488,7 +490,7 @@ function Get-KDiagBateriaEnergia {
 
     # 6b. Na tomada: o que ainda segura o desempenho
     $presos = @(Get-KCorrecoesEnergia | Where-Object { (Get-KCenarioCorrecao $_.Id) -eq 'Tomada' -and (Test-KCorrecaoNecessaria $_) } | ForEach-Object Nome)
-    & $add (New-KAchado 'Plano de energia' 'Desempenho na tomada' $(if ($presos) { 'Atencao' } else { 'OK' }) $(if ($presos) { "Dá pra render mais. Falta: $($presos -join ', ')" } else { 'Liberado: modo, processador e placa sem economia' }) `
+    & $add (New-KAchado 'Plano de energia' 'Desempenho na tomada' $(if ($presos) { 'Atencao' } else { 'OK' }) $(if ($presos) { "Dá pra render mais. Falta: $($presos -join ', ')" } else { 'Liberado: modo, processador, placa e USB sem economia' }) `
         $(if ($presos) { 'Com o carregador ligado não há motivo pra economizar. Aplique em Correções, no grupo Na tomada; a bateria não muda.' }))
 
     $outros = @(Get-KQuemMudaEnergia | Where-Object { Test-Path -LiteralPath $_.Exe })   # apagado não atrapalha mais
@@ -565,7 +567,7 @@ function Get-KDiagBateriaEnergia {
                 $(if ($outros) { 'Navegador tocando vídeo/áudio e jogos pedem timer enquanto estão abertos; é normal.' }))
         }
         $usb = @(Read-KAnaliseEnergia $ag.Arquivo | Where-Object Tipo -eq 'USB' | ForEach-Object Dispositivo | Sort-Object -Unique)
-        if ($usb) {
+        if ($usb -and -not $naTomada) {   # na tomada, USB acordada é o que se quer
             $nomes = foreach ($u in $usb) {
                 $id = ($u -split '\\')[0..1] -join '\'
                 $dev = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object InstanceId -like "$id*" | Select-Object -First 1
@@ -612,6 +614,11 @@ function Get-KCorrecoesEnergia {
         [pscustomobject]@{ Id = 'TomadaPlaca'; Nome = 'PCIe, Wi-Fi e vídeo Intel sem economia na tomada'; Tipo = 'power'
             Ajustes = @(@{ Sub = 'sub_pciexpress'; Set = 'ASPM'; AC = 0 }, @{ Sub = 'sub_wifi'; Set = 'WIFI'; AC = 0 }, @{ Sub = 'sub_intel'; Set = 'INTEL'; AC = 2 })
             Descricao = 'SSD, placa de vídeo e rede respondem sem esperar o link acordar. Na bateria a economia continua.' }
+        # Suspensão da USB, link USB 3 (SSD externo, hub) e disco parado. Os receptores e controles HID não precisam de ajuste por
+        # aparelho: sem a suspensão do plano, o Windows não adormece nem o hub nem o que está nele.
+        [pscustomobject]@{ Id = 'TomadaUsb'; Nome = 'USB, hub e SSD externo sempre acordados na tomada'; Tipo = 'power'
+            Ajustes = @(@{ Sub = 'sub_usb'; Set = 'USBSUSPEND'; AC = 0 }, @{ Sub = 'sub_usb'; Set = 'USB3LINK'; AC = 0 }, @{ Sub = 'sub_disk'; Set = 'DISKIDLE'; AC = 0 })
+            Descricao = 'Nenhuma porta (tipo A ou C), receptor, controle ou disco externo dorme com o carregador ligado. Pra jogo no SSD externo e periférico no hub.' }
         [pscustomobject]@{ Id = 'Tampa'; Nome = 'Fechar a tampa suspende (bateria)'; Tipo = 'power'
             Ajustes = @(@{ Sub = 'sub_buttons'; Set = 'LIDACTION'; DC = 1 })
             Descricao = 'Na bateria, fechar a tampa coloca o notebook pra dormir. Na tomada continua como está (útil com monitor externo).' }
@@ -639,9 +646,12 @@ function Get-KCorrecoesEnergia {
         [pscustomobject]@{ Id = 'WakeTimers'; Nome = 'Sem timers de ativação na bateria'; Tipo = 'power'
             Ajustes = @(@{ Sub = 'sub_sleep'; Set = 'RTCWAKE'; DC = 0 })
             Descricao = 'Tarefas agendadas não acordam o notebook na mochila.' }
-        [pscustomobject]@{ Id = 'Aspm'; Nome = 'Economia do PCIe e USB (bateria)'; Tipo = 'power'
-            Ajustes = @(@{ Sub = 'sub_pciexpress'; Set = 'ASPM'; DC = 2 }, @{ Sub = '2a737441-1930-4402-8d77-b2bebba308a3'; Set = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; DC = 1 })
-            Descricao = 'Link PCIe em economia máxima e suspensão seletiva de USB na bateria.' }
+        [pscustomobject]@{ Id = 'Aspm'; Nome = 'Economia do PCIe (bateria)'; Tipo = 'power'
+            Ajustes = @(@{ Sub = 'sub_pciexpress'; Set = 'ASPM'; DC = 2 })
+            Descricao = 'Link PCIe em economia máxima na bateria.' }
+        [pscustomobject]@{ Id = 'UsbBateria'; Nome = 'USB, hub e SSD externo econômicos na bateria'; Tipo = 'power'
+            Ajustes = @(@{ Sub = 'sub_usb'; Set = 'USBSUSPEND'; DC = 1 }, @{ Sub = 'sub_usb'; Set = 'USB3LINK'; DC = 3 }, @{ Sub = 'sub_disk'; Set = 'DISKIDLE'; DC = 300 })
+            Descricao = 'O que está parado na USB dorme, o link USB 3 economiza ao máximo e o disco externo descansa após 5 min sem uso. Acorda sozinho quando você usa.' }
         [pscustomobject]@{ Id = 'VideoWifi'; Nome = 'Vídeo Intel e Wi-Fi econômicos (bateria)'; Tipo = 'power'
             Ajustes = @(@{ Sub = 'sub_wifi'; Set = 'WIFI'; DC = 2 }, @{ Sub = 'sub_intel'; Set = 'INTEL'; DC = 0 })
             Descricao = 'O vídeo integrado prioriza autonomia e o Wi-Fi cochila entre os pacotes. Na tomada voltam ao máximo.' }
@@ -676,6 +686,7 @@ function Test-KAjusteNoAlvo([string]$Id, $Ajuste, $Valor) {
         'Suspender'    { $Valor.DC -ne 0 -and $Valor.DC -le 1800 }
         'Tela'         { $Valor.DC -ne 0 -and $Valor.DC -le 600 }
         'Epp'          { $Valor.DC -ge 70 }
+        'UsbBateria'   { if ($Ajuste.Set -eq 'DISKIDLE') { $Valor.DC -ne 0 -and $Valor.DC -le 300 } else { $Valor.DC -eq $Ajuste.DC } }
         'Economizador' { $Valor.DC -ge 20 }
         'VideoWifi'    { if ($Ajuste.Set -eq 'WIFI') { $Valor.DC -ge 2 } else { $Valor.DC -eq $Ajuste.DC } }
         default        { $Valor.DC -eq $Ajuste.DC }

@@ -454,7 +454,7 @@ Test-Passo 'Cenários de energia: aplica nos dois e desfaz (plano de mentira)' {
     function script:Get-KCorrecoesIgnoradas { }
     try {
         $max = Get-KGuidDesempenho
-        $ids = 'TomadaModo', 'TomadaCpu', 'TomadaPlaca', 'ModoEficiencia', 'VideoWifi', 'Epp', 'Turbo'
+        $ids = 'TomadaModo', 'TomadaCpu', 'TomadaPlaca', 'ModoEficiencia', 'VideoWifi', 'Epp', 'Turbo', 'TomadaUsb', 'UsbBateria'
         foreach ($c in Get-KCorrecoesEnergia | Where-Object { $_.Id -in $ids }) { [void](Test-KCorrecaoNecessaria $c) }   # preenche o plano com os valores de partida
         $foto = { ($script:planoT.Keys | Sort-Object | ForEach-Object { "$_=$($script:planoT[$_].AC)/$($script:planoT[$_].DC)" }) -join ';' }
         $antes = & $foto
@@ -462,6 +462,7 @@ Test-Passo 'Cenários de energia: aplica nos dois e desfaz (plano de mentira)' {
         if ($script:planoT["$max|PERFEPP"].AC -ne 0 -or $script:planoT['|PERFEPP'].AC -ne 0) { throw 'EPP da tomada precisa ir no plano e no modo de energia' }
         if ($script:planoT['|PERFEPP'].DC -ne 70 -or $script:planoT['|PERFBOOSTMODE'].DC -ne 0 -or $script:planoT['|PERFBOOSTMODE'].AC -ne 2) { throw 'um cenário mexeu no outro' }
         if ($script:planoT['|ASPM'].DC -ne 1 -or $script:planoT['|ASPM'].AC -ne 0) { throw 'PCIe: a tomada mexeu na bateria' }
+        foreach ($e in @('USBSUSPEND', 0, 1), @('USB3LINK', 0, 3), @('DISKIDLE', 0, 1)) { $v = $script:planoT["|$($e[0])"]; if ($v.AC -ne $e[1] -or $v.DC -ne $e[2]) { throw "$($e[0]): tomada $($v.AC), bateria $($v.DC)" } }
         if ($script:modoT.AC -ne $max -or $script:modoT.DC -ne (Get-KGuidEficiencia)) { throw 'modo de energia' }
         foreach ($c in Get-KCorrecoesEnergia | Where-Object { $_.Id -in $ids }) { if (Test-KCorrecaoNecessaria $c) { throw "$($c.Id): ainda aparece como necessária" } }
         foreach ($i in $ids) { Undo-KCorrecaoEnergia $i 6>$null }
@@ -484,7 +485,7 @@ Test-Passo 'Cenários de energia: aplica nos dois e desfaz (plano de mentira)' {
     } finally { foreach ($n in $reais.Keys) { Set-Item "function:script:$n" $reais[$n] } }
     if ((Select-KExeEnergia 'O processo C:\Users\Zé\Downloads\Outro App.exe (ID do processo:16632) redefiniu o esquema') -ne 'C:\Users\Zé\Downloads\Outro App.exe') { throw 'não leu o programa que mudou a energia' }
     if (Select-KExeEnergia "The process $env:SystemRoot\System32\powercfg.exe (process ID:1) reset policy") { throw 'o próprio Windows não conta' }
-    'ida e volta em 7 correções'
+    'ida e volta em 9 correções'
 }
 Use-Grupo 'Build'
 Test-Passo 'Build' { & (Join-Path $raiz 'build.ps1') -Saida (Join-Path $Saida 'kbench.ps1') 6>$null; 'dist gerado' }

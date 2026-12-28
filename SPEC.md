@@ -74,6 +74,8 @@ Objetivo: explicar **por que** o PC está lento, não só limpar.
   estacionado, resfriamento ativo; PCIe, Wi-Fi e vídeo Intel sem economia), *Na bateria* (as de cima, mais vídeo Intel, Wi-Fi e
   Economia de energia em 30%) e *Nos dois*. Ficam nos valores AC e DC do plano: quem troca é o Windows, na hora em que o
   carregador entra ou sai, sem nada do K-Bench rodando.
+- **USB e disco externo** por contexto: na tomada, sem suspensão, sem economia no link USB 3 e disco sem desligar (jogos no SSD externo,
+  receptores no hub); na bateria, suspensão ligada, link em economia máxima e disco parado após 5 min.
 - O EPP da tomada é gravado no plano **e** no modo "Melhor desempenho": com um modo ligado, vale o valor dele por cima do plano.
 - Depois de gravar, cada ajuste é lido de volta. O diagnóstico aponta outro programa que muda a energia (eventos 12 e 51 do
   UserModePowerService) e monitor ligado na placa dedicada (ela não dorme enquanto ele estiver lá).
